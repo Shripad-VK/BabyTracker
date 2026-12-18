@@ -59,7 +59,7 @@ async function readData() {
 async function writeData(data) {
   const token = getToken();
   if (!token) throw new Error('Not authorized');
-  const q = encodeURIComponent(`'${FOLDER_ID}' in parents and name='data.json'`);
+  const q = encodeURIComponent(`'${FOLDER_ID}' in parents and name='data.json' and trashed=false`);
   const res = await fetch(
     `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`,
     { headers: { Authorization: `Bearer ${token}` } }
