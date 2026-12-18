@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Family Baby Tracker</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="login-page">
+  <div class="login-card">
+    <h1>Baby Tracker</h1>
+    <p class="subtitle">Family access</p>
+    <form id="loginForm">
+      <label for="role">Who are you?</label>
+      <select id="role" required>
+        <option value="">-- Select --</option>
+        <option value="mother">Mother</option>
+        <option value="father">Father</option>
+        <option value="grandma">Grandmother</option>
+        <option value="grandpa">Grandfather</option>
+        <option value="aunt">Aunt</option>
+        <option value="uncle">Uncle</option>
+        <option value="other">Other</option>
+      </select>
+      <label for="password">Password</label>
+      <input type="password" id="password" required autocomplete="current-password">
+      <button type="submit">Enter</button>
+      <p id="loginError" class="error"></p>
+    </form>
+  </div>
+  <script src="js/auth.js"></script>
+  <script>
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const role = document.getElementById('role').value;
+      const pw = document.getElementById('password').value;
+      const err = document.getElementById('loginError');
+      err.textContent = '';
+      if (!role) { err.textContent = 'Please select who you are.'; return; }
+      const ok = await verifyLogin(role, pw);
+      if (ok) {
+        sessionStorage.setItem('role', role);
+        window.location.href = 'app.html';
+      } else {
+        err.textContent = 'Wrong password.';
+      }
+    });
+  </script>
+</body>
+</html>
