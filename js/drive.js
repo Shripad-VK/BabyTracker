@@ -1,7 +1,7 @@
 // js/drive.js
 const CLIENT_ID = '56766729797-untho1t63f0asij68ntci6qjht33ut19.apps.googleusercontent.com';
 const FOLDER_ID = '1SncqwXyM7RgS4MNYmwe888LzjOfuyXn3';
-const SCOPES = 'https://www.googleapis.com/auth/drive.file';
+const SCOPES = 'https://www.googleapis.com/auth/drive';
 
 let tokenClient = null;
 let accessToken = null;
