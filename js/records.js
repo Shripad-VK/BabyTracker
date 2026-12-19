@@ -394,15 +394,17 @@ function renderDashboard(records, container) {
 }
 
 /* ============================================================
-   Memory Carousel
+   Memory Carousel (pre-fetched, cached, fancy caption)
    ============================================================ */
 
 const carouselState = {
   records: [],
+  slides: [],      // { record, blobUrl } — pre-fetched once
   index: 0,
   timer: null,
   blobUrls: [],
-  autoplayMs: 4500
+  autoplayMs: 4500,
+  loadToken: 0     // guards against overlapping render calls
 };
 
 function collectImageRecords(records) {
@@ -414,20 +416,25 @@ function collectImageRecords(records) {
     });
 }
 
+/**
+ * Fancy caption for a carousel slide.
+ * Priority: data.description -> note -> data.category -> type label.
+ * Returns { text, sub } — text is the fancy big line, sub is optional small line.
+ */
 function buildCarouselCaption(r) {
-  const def = RECORD_TYPES[r.type];
-  const typeLabel = def ? def.label : r.type;
-  const parts = [];
-  if (r.note) parts.push(r.note);
-  if (r.data && r.data.category) parts.push(r.data.category);
-  if (r.data && r.data.description) parts.push(r.data.description);
-  if (r.data && r.data.image_name) parts.push(r.data.image_name);
-  return {
-    title: typeLabel,
-    date: formatDate(r.date),
-    by: r.by || '',
-    details: parts.join(' · ')
-  };
+  const data = r.data || {};
+  let text = '';
+  if (data.description && String(data.description).trim()) {
+    text = String(data.description).trim();
+  } else if (r.note && String(r.note).trim()) {
+    text = String(r.note).trim();
+  } else if (data.category && String(data.category).trim()) {
+    text = String(data.category).trim();
+  } else {
+    const def = RECORD_TYPES[r.type];
+    text = def ? def.label : (r.type || '');
+  }
+  return { text };
 }
 
 function revokeCarouselUrls() {
@@ -444,18 +451,18 @@ function stopCarouselAutoplay() {
 
 function startCarouselAutoplay(container) {
   stopCarouselAutoplay();
-  if (carouselState.records.length <= 1) return;
+  if (carouselState.slides.length <= 1) return;
   carouselState.timer = setInterval(() => {
     if (!document.body.contains(container)) {
       stopCarouselAutoplay();
       return;
     }
-    carouselState.index = (carouselState.index + 1) % carouselState.records.length;
+    carouselState.index = (carouselState.index + 1) % carouselState.slides.length;
     updateCarouselSlide(container);
   }, carouselState.autoplayMs);
 }
 
-async function loadCarouselImage(imgEl, fileId) {
+async function fetchImageBlobUrl(fileId) {
   const token = getToken();
   if (!token) throw new Error('Not authorized');
   const res = await fetch(
@@ -464,47 +471,31 @@ async function loadCarouselImage(imgEl, fileId) {
   );
   if (!res.ok) throw new Error(`Drive fetch failed (${res.status})`);
   const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  carouselState.blobUrls.push(url);
-  imgEl.src = url;
+  return URL.createObjectURL(blob);
 }
 
 function updateCarouselSlide(container) {
-  const recs = carouselState.records;
-  if (!recs.length) return;
+  const slides = carouselState.slides;
+  if (!slides.length) return;
   const idx = carouselState.index;
-  const r = recs[idx];
+  const slide = slides[idx];
 
   const imgEl = container.querySelector('.carousel-img');
-  const capTitle = container.querySelector('.carousel-title');
-  const capDate = container.querySelector('.carousel-date');
-  const capDetails = container.querySelector('.carousel-details');
+  const capEl = container.querySelector('.carousel-caption');
   const counter = container.querySelector('.carousel-counter');
   const dots = container.querySelectorAll('.carousel-dot');
 
-  const cap = buildCarouselCaption(r);
-  capTitle.textContent = cap.title;
-  capDate.textContent = `${cap.date}${cap.by ? ' · by ' + cap.by : ''}`;
-  capDetails.textContent = cap.details;
-  counter.textContent = `${idx + 1} / ${recs.length}`;
+  const cap = buildCarouselCaption(slide.record);
+  capEl.textContent = cap.text;
+  counter.textContent = `${idx + 1} / ${slides.length}`;
 
-  dots.forEach((d, i) => {
-    d.classList.toggle('active', i === idx);
-  });
+  dots.forEach((d, i) => d.classList.toggle('active', i === idx));
 
-  imgEl.src = '';
-  imgEl.alt = cap.title;
-  const loader = container.querySelector('.carousel-loading');
-  loader.style.display = 'flex';
-  loadCarouselImage(imgEl, r.data.image_file_id)
-    .then(() => { loader.style.display = 'none'; })
-    .catch(err => {
-      console.error('Carousel image error:', err);
-      loader.textContent = 'Could not load image';
-    });
+  imgEl.src = slide.blobUrl;
+  imgEl.alt = cap.text;
 }
 
-function renderCarousel(records, container) {
+async function renderCarousel(records, container) {
   const card = document.getElementById('carouselCard');
   const recs = collectImageRecords(records);
 
@@ -513,6 +504,7 @@ function renderCarousel(records, container) {
 
   if (!recs.length) {
     carouselState.records = [];
+    carouselState.slides = [];
     carouselState.index = 0;
     if (card) card.style.display = 'none';
     container.innerHTML = '';
@@ -523,43 +515,77 @@ function renderCarousel(records, container) {
   carouselState.records = recs;
   if (carouselState.index >= recs.length) carouselState.index = 0;
 
-  const dotsHtml = recs.map((_, i) =>
-    `<button class="carousel-dot${i === carouselState.index ? ' active' : ''}" data-idx="${i}" aria-label="Go to slide ${i + 1}"></button>`
-  ).join('');
-
+  // Render shell with loading state while we pre-fetch all images
   container.innerHTML = `
     <div class="carousel">
       <div class="carousel-viewport">
         <img class="carousel-img" alt="" />
         <div class="carousel-loading">
-          <span>Loading…</span>
+          <span class="carousel-spinner"></span>
+          <span>Loading memories…</span>
         </div>
         <button class="carousel-arrow carousel-prev" aria-label="Previous image">‹</button>
         <button class="carousel-arrow carousel-next" aria-label="Next image">›</button>
         <div class="carousel-overlay">
-          <div class="carousel-title"></div>
-          <div class="carousel-date"></div>
-          <div class="carousel-details"></div>
+          <div class="carousel-caption"></div>
         </div>
         <div class="carousel-counter"></div>
       </div>
-      <div class="carousel-dots">${dotsHtml}</div>
+      <div class="carousel-dots"></div>
     </div>
   `;
 
+  const loadToken = ++carouselState.loadToken;
+
+  // Pre-fetch all images once, in parallel
+  const results = await Promise.all(
+    recs.map(async r => {
+      try {
+        const url = await fetchImageBlobUrl(r.data.image_file_id);
+        carouselState.blobUrls.push(url);
+        return { record: r, blobUrl: url };
+      } catch (err) {
+        console.error('Carousel image failed:', r.id, err);
+        return null;
+      }
+    })
+  );
+
+  if (loadToken !== carouselState.loadToken) return; // superseded by newer render
+
+  const slides = results.filter(Boolean);
+  if (!slides.length) {
+    if (card) card.style.display = 'none';
+    return;
+  }
+
+  carouselState.slides = slides;
+  if (carouselState.index >= slides.length) carouselState.index = 0;
+
+  // Build dots for successfully loaded slides
+  const dotsWrap = container.querySelector('.carousel-dots');
+  dotsWrap.innerHTML = slides.map((_, i) =>
+    `<button class="carousel-dot${i === carouselState.index ? ' active' : ''}" data-idx="${i}" aria-label="Go to slide ${i + 1}"></button>`
+  ).join('');
+
+  // Hide loading overlay
+  const loader = container.querySelector('.carousel-loading');
+  loader.style.display = 'none';
+
+  // Wire controls
   container.querySelector('.carousel-prev').addEventListener('click', () => {
-    carouselState.index = (carouselState.index - 1 + recs.length) % recs.length;
+    carouselState.index = (carouselState.index - 1 + slides.length) % slides.length;
     updateCarouselSlide(container);
     startCarouselAutoplay(container);
   });
 
   container.querySelector('.carousel-next').addEventListener('click', () => {
-    carouselState.index = (carouselState.index + 1) % recs.length;
+    carouselState.index = (carouselState.index + 1) % slides.length;
     updateCarouselSlide(container);
     startCarouselAutoplay(container);
   });
 
-  container.querySelectorAll('.carousel-dot').forEach(dot => {
+  dotsWrap.querySelectorAll('.carousel-dot').forEach(dot => {
     dot.addEventListener('click', () => {
       carouselState.index = parseInt(dot.dataset.idx, 10);
       updateCarouselSlide(container);
