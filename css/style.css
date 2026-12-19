@@ -544,18 +544,32 @@ body {
 }
 
 .carousel-caption-below {
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.5;
-  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
   background: var(--bg-soft);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   padding: .85rem 1rem;
+}
+.carousel-caption-below:empty { display: none; }
+
+.carousel-caption-date {
+  font-size: .74rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.carousel-caption-text {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text);
   white-space: pre-wrap;
   word-break: break-word;
 }
-.carousel-caption-below:empty { display: none; }
 
 .carousel-arrow {
   position: absolute;
@@ -1087,7 +1101,8 @@ body {
   .dash-value { font-size: 1.2rem; }
 
   .carousel-arrow { width: 36px; height: 36px; font-size: 1.3rem; }
-  .carousel-caption-below { font-size: .92rem; padding: .7rem .85rem; }
+  .carousel-caption-below { padding: .7rem .85rem; }
+  .carousel-caption-text { font-size: .92rem; }
 
   .lightbox-close { top: .5rem; right: .5rem; }
   .lightbox-caption-text { font-size: .92rem; }
