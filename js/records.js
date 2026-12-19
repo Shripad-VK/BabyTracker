@@ -80,6 +80,69 @@ const POSTPARTUM_MONTHS = [
   'postpartum_month_10','postpartum_month_11','postpartum_month_12'
 ];
 
+/* ============================================================
+   Date / Time Formatters  (DD-MM-YYYY and DD-MM-YYYY HH:MM AM/PM)
+   ============================================================ */
+
+function pad2(n) { return String(n).padStart(2, '0'); }
+
+/**
+ * Format an ISO date string "YYYY-MM-DD" -> "DD-MM-YYYY".
+ * Returns '' for empty/invalid input.
+ */
+function formatDate(isoDate) {
+  if (!isoDate) return '';
+  const m = String(isoDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(isoDate);
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+/**
+ * Format a 24h "HH:MM" time string -> "HH:MM AM/PM".
+ */
+function formatTime(hhmm) {
+  if (!hhmm) return '';
+  const m = String(hhmm).match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return String(hhmm);
+  let h = parseInt(m[1], 10);
+  const min = m[2];
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12;
+  if (h === 0) h = 12;
+  return `${pad2(h)}:${min} ${ampm}`;
+}
+
+/**
+ * Format an ISO timestamp "2026-12-18T05:25:52.907Z" ->
+ * "DD-MM-YYYY HH:MM AM/PM" in the viewer's local timezone.
+ */
+function formatDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  const day = pad2(d.getDate());
+  const month = pad2(d.getMonth() + 1);
+  const year = d.getFullYear();
+  let h = d.getHours();
+  const min = pad2(d.getMinutes());
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12;
+  if (h === 0) h = 12;
+  return `${day}-${month}-${year} ${pad2(h)}:${min} ${ampm}`;
+}
+
+/**
+ * Today's date in ISO YYYY-MM-DD (local timezone, not UTC).
+ */
+function todayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/* ============================================================
+   Record Helpers
+   ============================================================ */
+
 function generateId() {
   return 'r_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
 }
@@ -141,6 +204,31 @@ function collectDynamicFields(container) {
   return data;
 }
 
+/**
+ * Human-readable label for a data field key, using RECORD_TYPES definition.
+ */
+function fieldLabel(typeKey, fieldName) {
+  const def = RECORD_TYPES[typeKey];
+  if (def) {
+    const f = def.fields.find(x => x.name === fieldName);
+    if (f) return f.label;
+  }
+  // Fallback: prettify key
+  return fieldName
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, c => c.toUpperCase());
+}
+
+/**
+ * Format a data field value for display, using the field's type from RECORD_TYPES.
+ */
+function formatFieldValue(typeKey, fieldName, value) {
+  const def = RECORD_TYPES[typeKey];
+  const f = def ? def.fields.find(x => x.name === fieldName) : null;
+  if (f && f.type === 'time') return formatTime(value);
+  return value;
+}
+
 function renderRecords(records, container) {
   if (!records.length) {
     container.innerHTML = '<p class="muted">No records yet.</p>';
@@ -156,11 +244,14 @@ function renderRecords(records, container) {
     div.className = 'record';
     const def = RECORD_TYPES[r.type];
     const typeLabel = def ? def.label : r.type;
-    const dataStr = Object.entries(r.data || {})
-      .map(([k, v]) => `${k}: ${v}`).join(', ');
+    const dataParts = Object.entries(r.data || {})
+      .filter(([k]) => k !== 'image_file_id' && k !== 'image_name')
+      .map(([k, v]) => `${fieldLabel(r.type, k)}: ${escapeHtml(String(formatFieldValue(r.type, k, v)))}`);
+    const hasImage = r.data && r.data.image_file_id;
+    const dataStr = dataParts.join(' · ');
     div.innerHTML = `
-      <div class="meta">${r.date} · ${typeLabel} · by ${r.by}</div>
-      <div class="body">${dataStr || '(no data)'}</div>
+      <div class="meta">${formatDate(r.date)} · ${escapeHtml(typeLabel)} · by ${escapeHtml(r.by || '')}</div>
+      <div class="body">${dataStr || '(no data)'}${hasImage ? ' · 📎 image attached' : ''}</div>
       ${r.note ? `<div class="note">${escapeHtml(r.note)}</div>` : ''}
     `;
     container.appendChild(div);
@@ -171,4 +262,162 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({
     '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
   }[c]));
+}
+
+/* ============================================================
+   Dashboard Computation
+   ============================================================ */
+
+function computeDashboard(records) {
+  const stats = {
+    total: records.length,
+    currentMonth: '',
+    currentMonthLabel: '',
+    latestWeight: null,
+    latestBP: null,
+    fetalToday: 0,
+    contractionToday: 0,
+    lastUpdated: null,
+    typeCounts: {}
+  };
+
+  const today = todayISO();
+
+  records.forEach(r => {
+    // Type counts
+    stats.typeCounts[r.type] = (stats.typeCounts[r.type] || 0) + 1;
+
+    // Latest weight (by date, then created_at)
+    if (r.type === 'weight' && r.data && r.data.kg != null) {
+      if (!stats.latestWeight ||
+          r.date > stats.latestWeight.date ||
+          (r.date === stats.latestWeight.date &&
+           (r.created_at || '') > (stats.latestWeight.created_at || ''))) {
+        stats.latestWeight = r;
+      }
+    }
+
+    // Latest blood pressure
+    if (r.type === 'blood_pressure' && r.data &&
+        (r.data.systolic != null || r.data.diastolic != null)) {
+      if (!stats.latestBP ||
+          r.date > stats.latestBP.date ||
+          (r.date === stats.latestBP.date &&
+           (r.created_at || '') > (stats.latestBP.created_at || ''))) {
+        stats.latestBP = r;
+      }
+    }
+
+    // Fetal movement today
+    if (r.type === 'fetal_movement' && r.date === today) {
+      const c = parseInt(r.data && r.data.count, 10);
+      if (!isNaN(c)) stats.fetalToday += c;
+    }
+
+    // Contractions today
+    if (r.type === 'contraction' && r.date === today) {
+      stats.contractionToday += 1;
+    }
+
+    // Last updated
+    if (r.created_at) {
+      if (!stats.lastUpdated || r.created_at > stats.lastUpdated.created_at) {
+        stats.lastUpdated = r;
+      }
+    }
+  });
+
+  // Current month: latest record's month (by date, then created_at)
+  if (records.length) {
+    const latest = [...records].sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return (b.created_at || '').localeCompare(a.created_at || '');
+    })[0];
+    stats.currentMonth = latest.month || '';
+    stats.currentMonthLabel = monthLabel(stats.currentMonth);
+  }
+
+  return stats;
+}
+
+function monthLabel(monthKey) {
+  if (!monthKey) return '—';
+  if (monthKey.startsWith('pregnancy_month_')) {
+    return 'Pregnancy — Month ' + monthKey.split('_').pop();
+  }
+  if (monthKey.startsWith('postpartum_month_')) {
+    return 'Postpartum — Month ' + monthKey.split('_').pop();
+  }
+  return monthKey;
+}
+
+function renderDashboard(records, container) {
+  const s = computeDashboard(records);
+
+  const weightVal = s.latestWeight
+    ? `${escapeHtml(String(s.latestWeight.data.kg))} kg`
+    : '—';
+  const weightSub = s.latestWeight
+    ? formatDate(s.latestWeight.date)
+    : 'No records yet';
+
+  const bpVal = s.latestBP
+    ? `${escapeHtml(String(s.latestBP.data.systolic || '?'))}/${escapeHtml(String(s.latestBP.data.diastolic || '?'))}`
+    : '—';
+  const bpSub = s.latestBP ? formatDate(s.latestBP.date) : 'No records yet';
+
+  const lastUpdatedVal = s.lastUpdated
+    ? formatDateTime(s.lastUpdated.created_at)
+    : '—';
+  const lastUpdatedSub = s.lastUpdated
+    ? `by ${escapeHtml(s.lastUpdated.by || '')}`
+    : 'No records yet';
+
+  // Top record types as chips
+  const topTypes = Object.entries(s.typeCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6);
+  const chipsHtml = topTypes.length
+    ? topTypes.map(([k, v]) => {
+        const label = RECORD_TYPES[k] ? RECORD_TYPES[k].label : k;
+        return `<span class="dash-chip">${escapeHtml(label)} <b>${v}</b></span>`;
+      }).join('')
+    : '<span class="muted">No records yet.</span>';
+
+  container.innerHTML = `
+    <div class="dash-grid">
+      <div class="dash-stat">
+        <div class="dash-label">Current Stage</div>
+        <div class="dash-value dash-value-sm">${escapeHtml(s.currentMonthLabel)}</div>
+      </div>
+      <div class="dash-stat">
+        <div class="dash-label">Total Records</div>
+        <div class="dash-value">${s.total}</div>
+      </div>
+      <div class="dash-stat">
+        <div class="dash-label">Latest Weight</div>
+        <div class="dash-value">${weightVal}</div>
+        <div class="dash-sub">${weightSub}</div>
+      </div>
+      <div class="dash-stat">
+        <div class="dash-label">Latest BP</div>
+        <div class="dash-value">${bpVal}</div>
+        <div class="dash-sub">${bpSub}</div>
+      </div>
+      <div class="dash-stat">
+        <div class="dash-label">Fetal Movement Today</div>
+        <div class="dash-value">${s.fetalToday}</div>
+        <div class="dash-sub">${formatDate(todayISO())}</div>
+      </div>
+      <div class="dash-stat">
+        <div class="dash-label">Last Updated</div>
+        <div class="dash-value dash-value-sm">${lastUpdatedVal}</div>
+        <div class="dash-sub">${lastUpdatedSub}</div>
+      </div>
+    </div>
+    <div class="dash-breakdown">
+      <div class="dash-breakdown-title">Records by Type</div>
+      <div class="dash-chips">${chipsHtml}</div>
+    </div>
+  `;
 }
