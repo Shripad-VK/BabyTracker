@@ -1,4 +1,6 @@
-// js/records.js
+// js/records.js — v3 (caption below image + lightbox full view)
+console.log('[records.js] v3 loaded — caption below image, lightbox on click');
+
 const RECORD_TYPES = {
   // Pregnancy
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -394,17 +396,17 @@ function renderDashboard(records, container) {
 }
 
 /* ============================================================
-   Memory Carousel (pre-fetched, cached, fancy caption)
+   Memory Carousel (pre-fetched, cached, caption BELOW image)
    ============================================================ */
 
 const carouselState = {
   records: [],
-  slides: [],      // { record, blobUrl } — pre-fetched once
+  slides: [],
   index: 0,
   timer: null,
   blobUrls: [],
   autoplayMs: 4500,
-  loadToken: 0     // guards against overlapping render calls
+  loadToken: 0
 };
 
 function collectImageRecords(records) {
@@ -417,14 +419,9 @@ function collectImageRecords(records) {
 }
 
 /**
- * Fancy caption for a carousel slide.
- * Priority (most intentional custom text first):
- *   1. note               (free-text the user typed when saving)
- *   2. data.description   (Milestone description)
- *   3. data.category      (Milestone category)
- *   4. data.doctor / data.name  (checkup / ultrasound / vaccine / medication names)
- *   5. type label         (fallback)
- * Returns { text }.
+ * Full caption for a carousel slide.
+ * Priority: note > description > category > doctor > name > type label.
+ * Note is preserved in full (no truncation).
  */
 function buildCarouselCaption(r) {
   const data = r.data || {};
@@ -487,19 +484,89 @@ function updateCarouselSlide(container) {
   const slide = slides[idx];
 
   const imgEl = container.querySelector('.carousel-img');
-  const capEl = container.querySelector('.carousel-caption');
+  const capEl = container.querySelector('.carousel-caption-below');
   const counter = container.querySelector('.carousel-counter');
   const dots = container.querySelectorAll('.carousel-dot');
 
   const cap = buildCarouselCaption(slide.record);
-  capEl.textContent = cap.text;
+  capEl.textContent = cap.text || '';
   counter.textContent = `${idx + 1} / ${slides.length}`;
 
   dots.forEach((d, i) => d.classList.toggle('active', i === idx));
 
   imgEl.src = slide.blobUrl;
   imgEl.alt = cap.text;
+
+  // Make the image look clickable and open lightbox
+  imgEl.onclick = () => openLightbox(slide.record, slide.blobUrl);
 }
+
+/* ============================================================
+   Lightbox (same-page full view)
+   ============================================================ */
+
+function ensureLightbox() {
+  let lb = document.getElementById('lightbox');
+  if (lb) return lb;
+
+  lb = document.createElement('div');
+  lb.id = 'lightbox';
+  lb.className = 'lightbox';
+  lb.setAttribute('role', 'dialog');
+  lb.setAttribute('aria-modal', 'true');
+  lb.setAttribute('aria-label', 'Image full view');
+  lb.innerHTML = `
+    <div class="lightbox-inner">
+      <button type="button" class="lightbox-close" aria-label="Close">✕</button>
+      <img class="lightbox-img" alt="">
+      <div class="lightbox-caption"></div>
+    </div>
+  `;
+  document.body.appendChild(lb);
+
+  lb.addEventListener('click', (e) => {
+    if (e.target === lb) closeLightbox();
+  });
+  lb.querySelector('.lightbox-close').addEventListener('click', closeLightbox);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && lb.style.display === 'flex') closeLightbox();
+  });
+
+  return lb;
+}
+
+function openLightbox(record, blobUrl) {
+  const lb = ensureLightbox();
+  const img = lb.querySelector('.lightbox-img');
+  const cap = lb.querySelector('.lightbox-caption');
+
+  img.src = blobUrl;
+  const text = buildCarouselCaption(record).text || '';
+  const dateStr = formatDate(record.date);
+  const byStr = record.by ? ` · by ${record.by}` : '';
+
+  cap.innerHTML = `
+    ${text ? `<div class="lightbox-caption-text">${escapeHtml(text)}</div>` : ''}
+    <div class="lightbox-meta">${escapeHtml(dateStr)}${escapeHtml(byStr)}</div>
+  `;
+
+  lb.style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const lb = document.getElementById('lightbox');
+  if (!lb) return;
+  lb.style.display = 'none';
+  document.body.style.overflow = '';
+  const img = lb.querySelector('.lightbox-img');
+  if (img) img.src = '';
+}
+
+/* ============================================================
+   Carousel render
+   ============================================================ */
 
 async function renderCarousel(records, container) {
   const card = document.getElementById('carouselCard');
@@ -521,7 +588,6 @@ async function renderCarousel(records, container) {
   carouselState.records = recs;
   if (carouselState.index >= recs.length) carouselState.index = 0;
 
-  // Render shell with loading state while we pre-fetch all images
   container.innerHTML = `
     <div class="carousel">
       <div class="carousel-viewport">
@@ -532,18 +598,15 @@ async function renderCarousel(records, container) {
         </div>
         <button class="carousel-arrow carousel-prev" aria-label="Previous image">‹</button>
         <button class="carousel-arrow carousel-next" aria-label="Next image">›</button>
-        <div class="carousel-overlay">
-          <div class="carousel-caption"></div>
-        </div>
         <div class="carousel-counter"></div>
       </div>
+      <div class="carousel-caption-below"></div>
       <div class="carousel-dots"></div>
     </div>
   `;
 
   const loadToken = ++carouselState.loadToken;
 
-  // Pre-fetch all images once, in parallel
   const results = await Promise.all(
     recs.map(async r => {
       try {
@@ -557,7 +620,7 @@ async function renderCarousel(records, container) {
     })
   );
 
-  if (loadToken !== carouselState.loadToken) return; // superseded by newer render
+  if (loadToken !== carouselState.loadToken) return;
 
   const slides = results.filter(Boolean);
   if (!slides.length) {
@@ -568,24 +631,23 @@ async function renderCarousel(records, container) {
   carouselState.slides = slides;
   if (carouselState.index >= slides.length) carouselState.index = 0;
 
-  // Build dots for successfully loaded slides
   const dotsWrap = container.querySelector('.carousel-dots');
   dotsWrap.innerHTML = slides.map((_, i) =>
     `<button class="carousel-dot${i === carouselState.index ? ' active' : ''}" data-idx="${i}" aria-label="Go to slide ${i + 1}"></button>`
   ).join('');
 
-  // Hide loading overlay
   const loader = container.querySelector('.carousel-loading');
   loader.style.display = 'none';
 
-  // Wire controls
-  container.querySelector('.carousel-prev').addEventListener('click', () => {
+  container.querySelector('.carousel-prev').addEventListener('click', (e) => {
+    e.stopPropagation();
     carouselState.index = (carouselState.index - 1 + slides.length) % slides.length;
     updateCarouselSlide(container);
     startCarouselAutoplay(container);
   });
 
-  container.querySelector('.carousel-next').addEventListener('click', () => {
+  container.querySelector('.carousel-next').addEventListener('click', (e) => {
+    e.stopPropagation();
     carouselState.index = (carouselState.index + 1) % slides.length;
     updateCarouselSlide(container);
     startCarouselAutoplay(container);
