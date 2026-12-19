@@ -322,6 +322,10 @@ body {
 }
 
 .btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
   padding: .5rem .95rem;
   border: 1.5px solid var(--border-strong);
   border-radius: var(--r-pill);
@@ -330,6 +334,7 @@ body {
   font-family: inherit;
   font-size: .85rem;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
   transition: transform var(--dur) var(--ease),
               border-color var(--dur) var(--ease),
@@ -349,6 +354,13 @@ body {
   opacity: .5;
   cursor: not-allowed;
   filter: grayscale(.3);
+}
+
+.btn-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  display: block;
 }
 
 /* Logout / destructive action variant */
