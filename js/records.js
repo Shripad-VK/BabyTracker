@@ -86,10 +86,6 @@ const POSTPARTUM_MONTHS = [
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 
-/**
- * Format an ISO date string "YYYY-MM-DD" -> "DD-MM-YYYY".
- * Returns '' for empty/invalid input.
- */
 function formatDate(isoDate) {
   if (!isoDate) return '';
   const m = String(isoDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -97,9 +93,6 @@ function formatDate(isoDate) {
   return `${m[3]}-${m[2]}-${m[1]}`;
 }
 
-/**
- * Format a 24h "HH:MM" time string -> "HH:MM AM/PM".
- */
 function formatTime(hhmm) {
   if (!hhmm) return '';
   const m = String(hhmm).match(/^(\d{1,2}):(\d{2})/);
@@ -112,10 +105,6 @@ function formatTime(hhmm) {
   return `${pad2(h)}:${min} ${ampm}`;
 }
 
-/**
- * Format an ISO timestamp "2026-12-18T05:25:52.907Z" ->
- * "DD-MM-YYYY HH:MM AM/PM" in the viewer's local timezone.
- */
 function formatDateTime(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -131,9 +120,6 @@ function formatDateTime(iso) {
   return `${day}-${month}-${year} ${pad2(h)}:${min} ${ampm}`;
 }
 
-/**
- * Today's date in ISO YYYY-MM-DD (local timezone, not UTC).
- */
 function todayISO() {
   const d = new Date();
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
@@ -204,24 +190,17 @@ function collectDynamicFields(container) {
   return data;
 }
 
-/**
- * Human-readable label for a data field key, using RECORD_TYPES definition.
- */
 function fieldLabel(typeKey, fieldName) {
   const def = RECORD_TYPES[typeKey];
   if (def) {
     const f = def.fields.find(x => x.name === fieldName);
     if (f) return f.label;
   }
-  // Fallback: prettify key
   return fieldName
     .replace(/_/g, ' ')
     .replace(/\b\w/g, c => c.toUpperCase());
 }
 
-/**
- * Format a data field value for display, using the field's type from RECORD_TYPES.
- */
 function formatFieldValue(typeKey, fieldName, value) {
   const def = RECORD_TYPES[typeKey];
   const f = def ? def.fields.find(x => x.name === fieldName) : null;
@@ -284,10 +263,8 @@ function computeDashboard(records) {
   const today = todayISO();
 
   records.forEach(r => {
-    // Type counts
     stats.typeCounts[r.type] = (stats.typeCounts[r.type] || 0) + 1;
 
-    // Latest weight (by date, then created_at)
     if (r.type === 'weight' && r.data && r.data.kg != null) {
       if (!stats.latestWeight ||
           r.date > stats.latestWeight.date ||
@@ -297,7 +274,6 @@ function computeDashboard(records) {
       }
     }
 
-    // Latest blood pressure
     if (r.type === 'blood_pressure' && r.data &&
         (r.data.systolic != null || r.data.diastolic != null)) {
       if (!stats.latestBP ||
@@ -308,18 +284,15 @@ function computeDashboard(records) {
       }
     }
 
-    // Fetal movement today
     if (r.type === 'fetal_movement' && r.date === today) {
       const c = parseInt(r.data && r.data.count, 10);
       if (!isNaN(c)) stats.fetalToday += c;
     }
 
-    // Contractions today
     if (r.type === 'contraction' && r.date === today) {
       stats.contractionToday += 1;
     }
 
-    // Last updated
     if (r.created_at) {
       if (!stats.lastUpdated || r.created_at > stats.lastUpdated.created_at) {
         stats.lastUpdated = r;
@@ -327,7 +300,6 @@ function computeDashboard(records) {
     }
   });
 
-  // Current month: latest record's month (by date, then created_at)
   if (records.length) {
     const latest = [...records].sort((a, b) => {
       if (a.date !== b.date) return b.date.localeCompare(a.date);
@@ -373,7 +345,6 @@ function renderDashboard(records, container) {
     ? `by ${escapeHtml(s.lastUpdated.by || '')}`
     : 'No records yet';
 
-  // Top record types as chips
   const topTypes = Object.entries(s.typeCounts)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6);
@@ -420,4 +391,182 @@ function renderDashboard(records, container) {
       <div class="dash-chips">${chipsHtml}</div>
     </div>
   `;
+}
+
+/* ============================================================
+   Memory Carousel
+   ============================================================ */
+
+const carouselState = {
+  records: [],
+  index: 0,
+  timer: null,
+  blobUrls: [],
+  autoplayMs: 4500
+};
+
+function collectImageRecords(records) {
+  return records
+    .filter(r => r.data && r.data.image_file_id)
+    .sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return (b.created_at || '').localeCompare(a.created_at || '');
+    });
+}
+
+function buildCarouselCaption(r) {
+  const def = RECORD_TYPES[r.type];
+  const typeLabel = def ? def.label : r.type;
+  const parts = [];
+  if (r.note) parts.push(r.note);
+  if (r.data && r.data.category) parts.push(r.data.category);
+  if (r.data && r.data.description) parts.push(r.data.description);
+  if (r.data && r.data.image_name) parts.push(r.data.image_name);
+  return {
+    title: typeLabel,
+    date: formatDate(r.date),
+    by: r.by || '',
+    details: parts.join(' · ')
+  };
+}
+
+function revokeCarouselUrls() {
+  carouselState.blobUrls.forEach(u => URL.revokeObjectURL(u));
+  carouselState.blobUrls = [];
+}
+
+function stopCarouselAutoplay() {
+  if (carouselState.timer) {
+    clearInterval(carouselState.timer);
+    carouselState.timer = null;
+  }
+}
+
+function startCarouselAutoplay(container) {
+  stopCarouselAutoplay();
+  if (carouselState.records.length <= 1) return;
+  carouselState.timer = setInterval(() => {
+    if (!document.body.contains(container)) {
+      stopCarouselAutoplay();
+      return;
+    }
+    carouselState.index = (carouselState.index + 1) % carouselState.records.length;
+    updateCarouselSlide(container);
+  }, carouselState.autoplayMs);
+}
+
+async function loadCarouselImage(imgEl, fileId) {
+  const token = getToken();
+  if (!token) throw new Error('Not authorized');
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) throw new Error(`Drive fetch failed (${res.status})`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  carouselState.blobUrls.push(url);
+  imgEl.src = url;
+}
+
+function updateCarouselSlide(container) {
+  const recs = carouselState.records;
+  if (!recs.length) return;
+  const idx = carouselState.index;
+  const r = recs[idx];
+
+  const imgEl = container.querySelector('.carousel-img');
+  const capTitle = container.querySelector('.carousel-title');
+  const capDate = container.querySelector('.carousel-date');
+  const capDetails = container.querySelector('.carousel-details');
+  const counter = container.querySelector('.carousel-counter');
+  const dots = container.querySelectorAll('.carousel-dot');
+
+  const cap = buildCarouselCaption(r);
+  capTitle.textContent = cap.title;
+  capDate.textContent = `${cap.date}${cap.by ? ' · by ' + cap.by : ''}`;
+  capDetails.textContent = cap.details;
+  counter.textContent = `${idx + 1} / ${recs.length}`;
+
+  dots.forEach((d, i) => {
+    d.classList.toggle('active', i === idx);
+  });
+
+  imgEl.src = '';
+  imgEl.alt = cap.title;
+  const loader = container.querySelector('.carousel-loading');
+  loader.style.display = 'flex';
+  loadCarouselImage(imgEl, r.data.image_file_id)
+    .then(() => { loader.style.display = 'none'; })
+    .catch(err => {
+      console.error('Carousel image error:', err);
+      loader.textContent = 'Could not load image';
+    });
+}
+
+function renderCarousel(records, container) {
+  const card = document.getElementById('carouselCard');
+  const recs = collectImageRecords(records);
+
+  stopCarouselAutoplay();
+  revokeCarouselUrls();
+
+  if (!recs.length) {
+    carouselState.records = [];
+    carouselState.index = 0;
+    if (card) card.style.display = 'none';
+    container.innerHTML = '';
+    return;
+  }
+
+  if (card) card.style.display = '';
+  carouselState.records = recs;
+  if (carouselState.index >= recs.length) carouselState.index = 0;
+
+  const dotsHtml = recs.map((_, i) =>
+    `<button class="carousel-dot${i === carouselState.index ? ' active' : ''}" data-idx="${i}" aria-label="Go to slide ${i + 1}"></button>`
+  ).join('');
+
+  container.innerHTML = `
+    <div class="carousel">
+      <div class="carousel-viewport">
+        <img class="carousel-img" alt="" />
+        <div class="carousel-loading">
+          <span>Loading…</span>
+        </div>
+        <button class="carousel-arrow carousel-prev" aria-label="Previous image">‹</button>
+        <button class="carousel-arrow carousel-next" aria-label="Next image">›</button>
+        <div class="carousel-overlay">
+          <div class="carousel-title"></div>
+          <div class="carousel-date"></div>
+          <div class="carousel-details"></div>
+        </div>
+        <div class="carousel-counter"></div>
+      </div>
+      <div class="carousel-dots">${dotsHtml}</div>
+    </div>
+  `;
+
+  container.querySelector('.carousel-prev').addEventListener('click', () => {
+    carouselState.index = (carouselState.index - 1 + recs.length) % recs.length;
+    updateCarouselSlide(container);
+    startCarouselAutoplay(container);
+  });
+
+  container.querySelector('.carousel-next').addEventListener('click', () => {
+    carouselState.index = (carouselState.index + 1) % recs.length;
+    updateCarouselSlide(container);
+    startCarouselAutoplay(container);
+  });
+
+  container.querySelectorAll('.carousel-dot').forEach(dot => {
+    dot.addEventListener('click', () => {
+      carouselState.index = parseInt(dot.dataset.idx, 10);
+      updateCarouselSlide(container);
+      startCarouselAutoplay(container);
+    });
+  });
+
+  updateCarouselSlide(container);
+  startCarouselAutoplay(container);
 }

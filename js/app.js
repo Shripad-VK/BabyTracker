@@ -23,7 +23,8 @@
     saveBtn: document.getElementById('saveBtn'),
     formMsg: document.getElementById('formMsg'),
     recordsList: document.getElementById('recordsList'),
-    dashboard: document.getElementById('dashboard')
+    dashboard: document.getElementById('dashboard'),
+    carousel: document.getElementById('carousel')
   };
 
   els.whoami.textContent = 'Logged in as ' + role;
@@ -71,6 +72,7 @@
       const data = await readData();
       allRecords = data.records || [];
       renderDashboard(allRecords, els.dashboard);
+      renderCarousel(allRecords, els.carousel);
       renderRecords(allRecords, els.recordsList);
     } catch (e) {
       console.error(e);
@@ -118,6 +120,7 @@
 
       allRecords = current.records;
       renderDashboard(allRecords, els.dashboard);
+      renderCarousel(allRecords, els.carousel);
       renderRecords(allRecords, els.recordsList);
 
       els.form.reset();
