@@ -71,12 +71,25 @@
       const data = await readData();
       allRecords = data.records || [];
       renderDashboard(allRecords, els.dashboard);
+      renderChart();
       renderRecords(allRecords, els.recordsList);
     } catch (e) {
       console.error(e);
       els.recordsList.innerHTML = '<p class="muted">Failed to load: ' + escapeHtml(e.message) + '</p>';
     }
   }
+
+  function renderChart() {
+    const canvas = document.getElementById('trendChart');
+    if (!canvas || !window.BabyChart) return;
+    const payload = buildChartPayload(allRecords);
+    window.BabyChart.draw(canvas, payload);
+  }
+
+  window.addEventListener('resize', () => {
+    clearTimeout(window.__chartResizeTimer);
+    window.__chartResizeTimer = setTimeout(renderChart, 150);
+  });
 
   els.form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -118,6 +131,7 @@
 
       allRecords = current.records;
       renderDashboard(allRecords, els.dashboard);
+      renderChart();
       renderRecords(allRecords, els.recordsList);
 
       els.form.reset();
