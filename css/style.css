@@ -710,30 +710,75 @@ body {
   box-shadow: var(--shadow-glow);
 }
 
-.row input[type="file"] {
-  padding: .55rem .7rem;
-  border-style: dashed;
-  border-color: var(--border-strong);
-  background: var(--bg-soft);
+/* Image picker */
+.image-picker { display: flex; flex-direction: column; gap: .6rem; }
+.image-picker-actions { display: flex; gap: .6rem; flex-wrap: wrap; }
+
+.img-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .6rem 1rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-family: inherit;
+  font-size: .9rem;
+  font-weight: 600;
   cursor: pointer;
-  font-size: .88rem;
-  color: var(--text-soft);
+  transition: border-color var(--dur) var(--ease),
+              background var(--dur) var(--ease),
+              color var(--dur) var(--ease),
+              transform var(--dur) var(--ease);
 }
-.row input[type="file"]::-webkit-file-upload-button {
-  margin-right: .8rem;
-  padding: .45rem .85rem;
-  border: none;
-  border-radius: var(--r-sm);
+.img-btn:hover {
+  border-color: var(--brand);
   background: var(--brand-soft);
   color: var(--brand);
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background var(--dur) var(--ease);
+  transform: translateY(-1px);
 }
-.row input[type="file"]::-webkit-file-upload-button:hover {
-  background: var(--brand);
-  color: #fff;
+.img-btn:active { transform: translateY(0); }
+
+.image-preview-wrap {
+  position: relative;
+  display: inline-block;
+  max-width: 240px;
+}
+.image-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  background: var(--bg-soft);
+}
+.img-clear {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elev);
+  color: var(--danger);
+  font-size: .8rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  box-shadow: var(--shadow-sm);
+}
+.img-clear:hover { background: var(--danger-soft); }
+.image-name {
+  margin: 0;
+  font-size: .8rem;
+  color: var(--text-soft);
+  word-break: break-all;
 }
 
 #recordForm button[type="submit"] {
@@ -780,6 +825,112 @@ body {
   color: var(--success);
 }
 .msg.error { color: var(--danger); }
+
+/* ============================================================
+   Camera modal
+   ============================================================ */
+
+.camera-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, .82);
+  backdrop-filter: blur(6px);
+  padding: 1rem;
+}
+
+.camera-dialog {
+  width: 100%;
+  max-width: 640px;
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  animation: cardIn .3s var(--ease) both;
+}
+
+.camera-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .85rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+}
+.camera-title { font-weight: 800; font-size: 1rem; }
+.camera-close {
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elev);
+  color: var(--text-soft);
+  font-size: .95rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.camera-close:hover { background: var(--danger-soft); color: var(--danger); }
+
+.camera-stage {
+  position: relative;
+  background: #000;
+  aspect-ratio: 4 / 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.camera-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+.camera-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  text-align: center;
+  color: #fecaca;
+  font-size: .9rem;
+  font-weight: 600;
+  background: rgba(2, 6, 23, .6);
+  pointer-events: none;
+}
+.camera-error:empty { display: none; }
+
+.camera-footer {
+  padding: .9rem 1.1rem;
+  display: flex;
+  justify-content: center;
+  gap: .75rem;
+  border-top: 1px solid var(--border);
+}
+.btn-capture {
+  padding: .75rem 1.75rem;
+  border: none;
+  border-radius: var(--r-pill);
+  background: var(--brand-grad);
+  color: #fff;
+  font-family: inherit;
+  font-size: .95rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(99,102,241,.35);
+  transition: transform var(--dur) var(--ease),
+              box-shadow var(--dur) var(--ease),
+              filter var(--dur) var(--ease);
+}
+.btn-capture:hover { transform: translateY(-1px); filter: brightness(1.05); }
+.btn-capture:active { transform: translateY(0); }
 
 /* ============================================================
    Record list
@@ -862,6 +1013,9 @@ body {
   .carousel-arrow { width: 36px; height: 36px; font-size: 1.3rem; }
   .carousel-overlay { padding: 1.8rem 1rem 1rem; }
   .carousel-caption { font-size: 1.1rem; }
+
+  .img-btn { flex: 1 1 auto; justify-content: center; }
+  .image-picker-actions { flex-wrap: nowrap; }
 
   .row { gap: .6rem; }
   .row label { flex-basis: 100%; }
