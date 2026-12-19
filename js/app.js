@@ -22,11 +22,12 @@
     recImage: document.getElementById('recImage'),
     saveBtn: document.getElementById('saveBtn'),
     formMsg: document.getElementById('formMsg'),
-    recordsList: document.getElementById('recordsList')
+    recordsList: document.getElementById('recordsList'),
+    dashboard: document.getElementById('dashboard')
   };
 
   els.whoami.textContent = 'Logged in as ' + role;
-  els.recDate.value = new Date().toISOString().slice(0, 10);
+  els.recDate.value = todayISO();
   buildMonthOptions(els.recMonth);
   buildTypeOptions(els.recType);
   buildDynamicFields(els.recType.value, els.dynamicFields);
@@ -69,10 +70,11 @@
     try {
       const data = await readData();
       allRecords = data.records || [];
+      renderDashboard(allRecords, els.dashboard);
       renderRecords(allRecords, els.recordsList);
     } catch (e) {
       console.error(e);
-      els.recordsList.innerHTML = '<p class="muted">Failed to load: ' + e.message + '</p>';
+      els.recordsList.innerHTML = '<p class="muted">Failed to load: ' + escapeHtml(e.message) + '</p>';
     }
   }
 
@@ -115,10 +117,11 @@
       await writeData(current);
 
       allRecords = current.records;
+      renderDashboard(allRecords, els.dashboard);
       renderRecords(allRecords, els.recordsList);
 
       els.form.reset();
-      els.recDate.value = new Date().toISOString().slice(0, 10);
+      els.recDate.value = todayISO();
       buildDynamicFields(els.recType.value, els.dynamicFields);
       els.formMsg.textContent = 'Saved.';
     } catch (err) {
