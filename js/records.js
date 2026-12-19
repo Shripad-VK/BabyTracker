@@ -418,19 +418,25 @@ function collectImageRecords(records) {
 
 /**
  * Fancy caption for a carousel slide.
- * Priority: data.description -> note -> data.category -> type label.
- * Returns { text, sub } — text is the fancy big line, sub is optional small line.
+ * Priority (most intentional custom text first):
+ *   1. note               (free-text the user typed when saving)
+ *   2. data.description   (Milestone description)
+ *   3. data.category      (Milestone category)
+ *   4. data.doctor / data.name  (checkup / ultrasound / vaccine / medication names)
+ *   5. type label         (fallback)
+ * Returns { text }.
  */
 function buildCarouselCaption(r) {
   const data = r.data || {};
+  const pick = (v) => (v != null && String(v).trim()) ? String(v).trim() : '';
+
   let text = '';
-  if (data.description && String(data.description).trim()) {
-    text = String(data.description).trim();
-  } else if (r.note && String(r.note).trim()) {
-    text = String(r.note).trim();
-  } else if (data.category && String(data.category).trim()) {
-    text = String(data.category).trim();
-  } else {
+  text = pick(r.note);
+  if (!text) text = pick(data.description);
+  if (!text) text = pick(data.category);
+  if (!text) text = pick(data.doctor);
+  if (!text) text = pick(data.name);
+  if (!text) {
     const def = RECORD_TYPES[r.type];
     text = def ? def.label : (r.type || '');
   }
