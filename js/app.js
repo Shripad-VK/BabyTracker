@@ -41,21 +41,21 @@
     window.location.href = 'index.html';
   });
 
-function waitForGoogle(callback) {
-  if (typeof google !== 'undefined' && google.accounts) {
-    callback();
-  } else {
-    setTimeout(() => waitForGoogle(callback), 100);
+  function waitForGoogle(callback) {
+    if (typeof google !== 'undefined' && google.accounts) {
+      callback();
+    } else {
+      setTimeout(() => waitForGoogle(callback), 100);
+    }
   }
-}
 
-waitForGoogle(() => {
-  initGoogleAuth(async () => {
-    els.authBtn.textContent = 'Connected';
-    els.exportBtn.disabled = false;
-    await loadRecords();
+  waitForGoogle(() => {
+    initGoogleAuth(async () => {
+      els.authBtn.textContent = 'Connected';
+      els.exportBtn.disabled = false;
+      await loadRecords();
+    });
   });
-});
 
   els.authBtn.addEventListener('click', () => {
     requestToken();
@@ -64,26 +64,6 @@ waitForGoogle(() => {
   els.exportBtn.addEventListener('click', () => {
     exportToExcel(allRecords);
   });
-
-function initGoogleAuth(onReady) {
-  if (typeof google === 'undefined' || !google.accounts) {
-    console.error('Google Identity Services script not loaded yet');
-    return;
-  }
-  tokenClient = google.accounts.oauth2.initTokenClient({
-    client_id: CLIENT_ID,
-    scope: SCOPES,
-    callback: (resp) => {
-      if (resp.error) {
-        console.error('Auth error:', resp);
-        return;
-      }
-      accessToken = resp.access_token;
-      sessionStorage.setItem('gtoken', accessToken);
-      if (onReady) onReady();
-    }
-  });
-}
 
   async function loadRecords() {
     try {

@@ -1,12 +1,16 @@
 // js/drive.js
-const CLIENT_ID = '56766729797-untho1t63f0asij68ntci6qjht33ut19.apps.googleusercontent.com';
-const FOLDER_ID = '1SncqwXyM7RgS4MNYmwe888LzjOfuyXn3';
+const CLIENT_ID = 'REPLACE_WITH_YOUR_CLIENT_ID';
+const FOLDER_ID = 'REPLACE_WITH_YOUR_FOLDER_ID';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 
 let tokenClient = null;
 let accessToken = null;
 
 function initGoogleAuth(onReady) {
+  if (typeof google === 'undefined' || !google.accounts) {
+    console.error('Google Identity Services script not loaded yet');
+    return;
+  }
   tokenClient = google.accounts.oauth2.initTokenClient({
     client_id: CLIENT_ID,
     scope: SCOPES,
@@ -24,7 +28,7 @@ function initGoogleAuth(onReady) {
 
 function requestToken() {
   if (!tokenClient) {
-    alert('Google auth not initialized. Check CLIENT_ID.');
+    alert('Google auth not initialized. Check CLIENT_ID and script load.');
     return;
   }
   tokenClient.requestAccessToken({ prompt: 'consent' });
@@ -41,7 +45,7 @@ function isAuthorized() {
 async function readData() {
   const token = getToken();
   if (!token) throw new Error('Not authorized');
-  const q = encodeURIComponent(`'${FOLDER_ID}' in parents and name='data.json'`);
+  const q = encodeURIComponent(`'${FOLDER_ID}' in parents and name='data.json' and trashed=false`);
   const res = await fetch(
     `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`,
     { headers: { Authorization: `Bearer ${token}` } }
