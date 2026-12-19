@@ -1,5 +1,5 @@
-// js/records.js — v3 (caption below image + lightbox full view)
-console.log('[records.js] v3 loaded — caption below image, lightbox on click');
+// js/records.js — v4 (caption below image with date + lightbox full view)
+console.log('[records.js] v4 loaded — caption below image with date, lightbox on click');
 
 const RECORD_TYPES = {
   // Pregnancy
@@ -396,7 +396,7 @@ function renderDashboard(records, container) {
 }
 
 /* ============================================================
-   Memory Carousel (pre-fetched, cached, caption BELOW image)
+   Memory Carousel (pre-fetched, cached, caption BELOW image with date)
    ============================================================ */
 
 const carouselState = {
@@ -489,7 +489,13 @@ function updateCarouselSlide(container) {
   const dots = container.querySelectorAll('.carousel-dot');
 
   const cap = buildCarouselCaption(slide.record);
-  capEl.textContent = cap.text || '';
+  const dateStr = formatDate(slide.record.date);
+  const byStr = slide.record.by ? ` · by ${slide.record.by}` : '';
+
+  capEl.innerHTML = `
+    <div class="carousel-caption-date">${escapeHtml(dateStr)}${escapeHtml(byStr)}</div>
+    ${cap.text ? `<div class="carousel-caption-text">${escapeHtml(cap.text)}</div>` : ''}
+  `;
   counter.textContent = `${idx + 1} / ${slides.length}`;
 
   dots.forEach((d, i) => d.classList.toggle('active', i === idx));
@@ -497,7 +503,6 @@ function updateCarouselSlide(container) {
   imgEl.src = slide.blobUrl;
   imgEl.alt = cap.text;
 
-  // Make the image look clickable and open lightbox
   imgEl.onclick = () => openLightbox(slide.record, slide.blobUrl);
 }
 
