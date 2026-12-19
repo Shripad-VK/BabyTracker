@@ -351,6 +351,26 @@ body {
   filter: grayscale(.3);
 }
 
+/* Logout / destructive action variant */
+.btn-danger {
+  color: var(--danger);
+  border-color: rgba(239, 68, 68, .55);
+  background: var(--danger-soft);
+  font-weight: 700;
+}
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(239, 68, 68, .35);
+}
+.btn-danger:active:not(:disabled) {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+  transform: translateY(0);
+}
+
 .container {
   max-width: 960px;
   margin: 0 auto;
