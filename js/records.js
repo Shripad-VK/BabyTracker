@@ -86,6 +86,10 @@ const POSTPARTUM_MONTHS = [
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 
+/**
+ * Format an ISO date string "YYYY-MM-DD" -> "DD-MM-YYYY".
+ * Returns '' for empty/invalid input.
+ */
 function formatDate(isoDate) {
   if (!isoDate) return '';
   const m = String(isoDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -93,6 +97,9 @@ function formatDate(isoDate) {
   return `${m[3]}-${m[2]}-${m[1]}`;
 }
 
+/**
+ * Format a 24h "HH:MM" time string -> "HH:MM AM/PM".
+ */
 function formatTime(hhmm) {
   if (!hhmm) return '';
   const m = String(hhmm).match(/^(\d{1,2}):(\d{2})/);
@@ -105,6 +112,10 @@ function formatTime(hhmm) {
   return `${pad2(h)}:${min} ${ampm}`;
 }
 
+/**
+ * Format an ISO timestamp "2026-12-18T05:25:52.907Z" ->
+ * "DD-MM-YYYY HH:MM AM/PM" in the viewer's local timezone.
+ */
 function formatDateTime(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -120,6 +131,9 @@ function formatDateTime(iso) {
   return `${day}-${month}-${year} ${pad2(h)}:${min} ${ampm}`;
 }
 
+/**
+ * Today's date in ISO YYYY-MM-DD (local timezone, not UTC).
+ */
 function todayISO() {
   const d = new Date();
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
@@ -190,17 +204,24 @@ function collectDynamicFields(container) {
   return data;
 }
 
+/**
+ * Human-readable label for a data field key, using RECORD_TYPES definition.
+ */
 function fieldLabel(typeKey, fieldName) {
   const def = RECORD_TYPES[typeKey];
   if (def) {
     const f = def.fields.find(x => x.name === fieldName);
     if (f) return f.label;
   }
+  // Fallback: prettify key
   return fieldName
     .replace(/_/g, ' ')
     .replace(/\b\w/g, c => c.toUpperCase());
 }
 
+/**
+ * Format a data field value for display, using the field's type from RECORD_TYPES.
+ */
 function formatFieldValue(typeKey, fieldName, value) {
   const def = RECORD_TYPES[typeKey];
   const f = def ? def.fields.find(x => x.name === fieldName) : null;
@@ -263,8 +284,10 @@ function computeDashboard(records) {
   const today = todayISO();
 
   records.forEach(r => {
+    // Type counts
     stats.typeCounts[r.type] = (stats.typeCounts[r.type] || 0) + 1;
 
+    // Latest weight (by date, then created_at)
     if (r.type === 'weight' && r.data && r.data.kg != null) {
       if (!stats.latestWeight ||
           r.date > stats.latestWeight.date ||
@@ -274,6 +297,7 @@ function computeDashboard(records) {
       }
     }
 
+    // Latest blood pressure
     if (r.type === 'blood_pressure' && r.data &&
         (r.data.systolic != null || r.data.diastolic != null)) {
       if (!stats.latestBP ||
@@ -284,15 +308,18 @@ function computeDashboard(records) {
       }
     }
 
+    // Fetal movement today
     if (r.type === 'fetal_movement' && r.date === today) {
       const c = parseInt(r.data && r.data.count, 10);
       if (!isNaN(c)) stats.fetalToday += c;
     }
 
+    // Contractions today
     if (r.type === 'contraction' && r.date === today) {
       stats.contractionToday += 1;
     }
 
+    // Last updated
     if (r.created_at) {
       if (!stats.lastUpdated || r.created_at > stats.lastUpdated.created_at) {
         stats.lastUpdated = r;
@@ -300,6 +327,7 @@ function computeDashboard(records) {
     }
   });
 
+  // Current month: latest record's month (by date, then created_at)
   if (records.length) {
     const latest = [...records].sort((a, b) => {
       if (a.date !== b.date) return b.date.localeCompare(a.date);
@@ -345,6 +373,7 @@ function renderDashboard(records, container) {
     ? `by ${escapeHtml(s.lastUpdated.by || '')}`
     : 'No records yet';
 
+  // Top record types as chips
   const topTypes = Object.entries(s.typeCounts)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6);
@@ -391,94 +420,4 @@ function renderDashboard(records, container) {
       <div class="dash-chips">${chipsHtml}</div>
     </div>
   `;
-}
-
-/* ============================================================
-   Chart Data (last 1 month window)
-   ============================================================ */
-
-function getChartWindowRecords(records, days) {
-  const now = new Date();
-  const start = new Date(now);
-  start.setDate(now.getDate() - (days - 1));
-  start.setHours(0, 0, 0, 0);
-
-  return records.filter(r => {
-    if (!r.date) return false;
-    const d = new Date(r.date + 'T00:00:00');
-    if (isNaN(d.getTime())) return false;
-    return d >= start && d <= now;
-  });
-}
-
-function buildChartSeries(records) {
-  const windowRecords = getChartWindowRecords(records, 30);
-  const kickByDate = {};
-  const weightByDate = {};
-  const heightByDate = {};
-
-  windowRecords.forEach(r => {
-    const d = r.date;
-    if (!d) return;
-
-    if (r.type === 'fetal_movement') {
-      const c = parseInt(r.data && r.data.count, 10);
-      if (!isNaN(c)) kickByDate[d] = (kickByDate[d] || 0) + c;
-    }
-
-    if (r.type === 'weight' && r.data && r.data.kg != null && r.data.kg !== '') {
-      const v = parseFloat(r.data.kg);
-      if (!isNaN(v)) weightByDate[d] = v;
-    }
-
-    if (r.type === 'growth' && r.data) {
-      if (r.data.weight_kg != null && r.data.weight_kg !== '' && weightByDate[d] == null) {
-        const v = parseFloat(r.data.weight_kg);
-        if (!isNaN(v)) weightByDate[d] = v;
-      }
-      if (r.data.height_cm != null && r.data.height_cm !== '') {
-        const v = parseFloat(r.data.height_cm);
-        if (!isNaN(v)) heightByDate[d] = v;
-      }
-    }
-  });
-
-  const sortDates = (obj) => Object.keys(obj).sort();
-  return {
-    kick: { values: kickByDate, dates: sortDates(kickByDate) },
-    weight: { values: weightByDate, dates: sortDates(weightByDate) },
-    height: { values: heightByDate, dates: sortDates(heightByDate) }
-  };
-}
-
-function buildChartPayload(records) {
-  const series = buildChartSeries(records);
-  const labels = Array.from(new Set([
-    ...series.kick.dates,
-    ...series.weight.dates,
-    ...series.height.dates
-  ])).sort();
-
-  const mapToLabels = (dates, values) => labels.map(d => values[d] != null ? values[d] : null);
-
-  return {
-    labels,
-    datasets: [
-      {
-        label: 'Kick Count',
-        color: '#5b7bd5',
-        data: mapToLabels(series.kick.dates, series.kick.values)
-      },
-      {
-        label: 'Weight (kg)',
-        color: '#f2a541',
-        data: mapToLabels(series.weight.dates, series.weight.values)
-      },
-      {
-        label: 'Height (cm)',
-        color: '#7b5ea7',
-        data: mapToLabels(series.height.dates, series.height.values)
-      }
-    ]
-  };
 }
