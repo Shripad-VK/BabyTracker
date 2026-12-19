@@ -41,13 +41,21 @@
     window.location.href = 'index.html';
   });
 
-window.onGoogleScriptLoaded = function() {
+function waitForGoogle(callback) {
+  if (typeof google !== 'undefined' && google.accounts) {
+    callback();
+  } else {
+    setTimeout(() => waitForGoogle(callback), 100);
+  }
+}
+
+waitForGoogle(() => {
   initGoogleAuth(async () => {
     els.authBtn.textContent = 'Connected';
     els.exportBtn.disabled = false;
     await loadRecords();
   });
-};
+});
 
   els.authBtn.addEventListener('click', () => {
     requestToken();
