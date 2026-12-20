@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#6366f1">
 <title>Baby Tracker</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236366f1'/%3E%3Cstop offset='1' stop-color='%23ec4899'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ccircle cx='32' cy='26' r='10' fill='%23fff'/%3E%3Cpath d='M14 52c0-10 8-16 18-16s18 6 18 16' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css?v=5">
+<link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body class="app-page">
   <header class="topbar">
@@ -31,7 +31,15 @@
     </section>
 
     <section class="card" id="carouselCard" style="display:none;">
-      <h2>Memory Carousel</h2>
+      <div class="section-head">
+        <h2>Memory Carousel</h2>
+        <label class="filter-control">
+          <span class="filter-label">Type</span>
+          <select id="carouselTypeFilter">
+            <option value="all">All Types</option>
+          </select>
+        </label>
+      </div>
       <div id="carousel"></div>
     </section>
 
@@ -79,10 +87,19 @@
     </section>
 
     <section class="card">
-      <h2>Records</h2>
+      <div class="section-head">
+        <h2>Records</h2>
+        <label class="filter-control">
+          <span class="filter-label">Type</span>
+          <select id="recordsTypeFilter">
+            <option value="all">All Types</option>
+          </select>
+        </label>
+      </div>
       <div id="recordsList" class="records-list">
         <p class="muted">Connect Google Drive to load records.</p>
       </div>
+      <div id="recordsPager" class="pager"></div>
     </section>
   </main>
 
@@ -106,8 +123,8 @@
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="lib/xlsx.full.min.js"></script>
   <script src="js/drive.js"></script>
-  <script src="js/records.js?v=4"></script>
+  <script src="js/records.js?v=5"></script>
   <script src="js/excel.js"></script>
-  <script src="js/app.js?v=3"></script>
+  <script src="js/app.js?v=4"></script>
 </body>
 </html>

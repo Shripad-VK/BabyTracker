@@ -1,4 +1,4 @@
-// js/app.js
+// js/app.js — v4 (pagination + type filters)
 (function() {
   const role = sessionStorage.getItem('role');
   if (!role) {
@@ -37,6 +37,9 @@
     saveBtn: document.getElementById('saveBtn'),
     formMsg: document.getElementById('formMsg'),
     recordsList: document.getElementById('recordsList'),
+    recordsPager: document.getElementById('recordsPager'),
+    recordsTypeFilter: document.getElementById('recordsTypeFilter'),
+    carouselTypeFilter: document.getElementById('carouselTypeFilter'),
     dashboard: document.getElementById('dashboard'),
     carousel: document.getElementById('carousel')
   };
@@ -125,11 +128,9 @@
   });
 
   els.takePhotoBtn.addEventListener('click', async () => {
-    // Prefer live camera when supported (desktop + modern mobile)
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       openCameraModal();
     } else {
-      // Fallback: native capture input
       els.recImageCapture.click();
     }
   });
@@ -198,6 +199,20 @@
   });
 
   /* ============================================================
+     Filter dropdowns
+     ============================================================ */
+
+  els.recordsTypeFilter.addEventListener('change', () => {
+    recordsState.filterType = els.recordsTypeFilter.value;
+    recordsState.page = 1;
+    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager);
+  });
+
+  els.carouselTypeFilter.addEventListener('change', () => {
+    renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
+  });
+
+  /* ============================================================
      Load records
      ============================================================ */
 
@@ -205,12 +220,24 @@
     try {
       const data = await readData();
       allRecords = data.records || [];
+
       renderDashboard(allRecords, els.dashboard);
-      renderCarousel(allRecords, els.carousel);
-      renderRecords(allRecords, els.recordsList);
+
+      // Build filter options from the loaded data
+      buildTypeFilterOptions(els.recordsTypeFilter, allRecords, false);
+      buildTypeFilterOptions(els.carouselTypeFilter, allRecords, true);
+
+      // Carousel respects current filter selection (default 'all')
+      renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
+
+      // Records respects current filter + page
+      recordsState.filterType = els.recordsTypeFilter.value || 'all';
+      recordsState.page = 1;
+      renderRecordsPaged(allRecords, els.recordsList, els.recordsPager);
     } catch (e) {
       console.error(e);
       els.recordsList.innerHTML = '<p class="muted">Failed to load: ' + escapeHtml(e.message) + '</p>';
+      els.recordsPager.innerHTML = '';
     }
   }
 
@@ -256,9 +283,12 @@
       await writeData(current);
 
       allRecords = current.records;
+
       renderDashboard(allRecords, els.dashboard);
-      renderCarousel(allRecords, els.carousel);
-      renderRecords(allRecords, els.recordsList);
+      buildTypeFilterOptions(els.recordsTypeFilter, allRecords, false);
+      buildTypeFilterOptions(els.carouselTypeFilter, allRecords, true);
+      renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
+      renderRecordsPaged(allRecords, els.recordsList, els.recordsPager);
 
       els.form.reset();
       els.recDate.value = todayISO();
