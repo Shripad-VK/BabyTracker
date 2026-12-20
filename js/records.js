@@ -1,5 +1,5 @@
-// js/records.js — v5 (pagination + type filters for records and carousel)
-console.log('[records.js] v5 loaded — pagination + type filters');
+// js/records.js — v6 (fetal movement card shows yesterday)
+console.log('[records.js] v6 loaded — Fetal Movement card shows yesterday');
 
 const RECORD_TYPES = {
   // Pregnancy
@@ -127,6 +127,12 @@ function todayISO() {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
+function yesterdayISO() {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
 /* ============================================================
    Record Helpers
    ============================================================ */
@@ -167,10 +173,6 @@ function buildTypeOptions(selectEl) {
   });
 }
 
-/**
- * Populate a filter <select> with "All Types" plus only the types
- * that actually appear in the given records (sorted by label).
- */
 function buildTypeFilterOptions(selectEl, records, onlyWithImages) {
   if (!selectEl) return;
   const currentVal = selectEl.value || 'all';
@@ -200,7 +202,6 @@ function buildTypeFilterOptions(selectEl, records, onlyWithImages) {
     selectEl.appendChild(o);
   });
 
-  // Preserve previous selection if still valid, else reset to "all"
   if (Array.from(selectEl.options).some(o => o.value === currentVal)) {
     selectEl.value = currentVal;
   } else {
@@ -289,10 +290,6 @@ function buildRecordItemHtml(r) {
   `;
 }
 
-/**
- * Render a page of records into `container` and the pager into `pagerContainer`.
- * State: recordsState { page, filterType }.
- */
 const recordsState = {
   page: 1,
   filterType: 'all'
@@ -348,7 +345,6 @@ function renderRecordsPaged(records, container, pagerContainer, onPageChange) {
   });
 }
 
-/* Backwards-compatible wrapper (still used if anything calls renderRecords) */
 function renderRecords(records, container) {
   const filtered = filterAndSortRecords(records, 'all');
   if (!filtered.length) {
@@ -375,12 +371,13 @@ function computeDashboard(records) {
     currentMonthLabel: '',
     latestWeight: null,
     latestBP: null,
-    fetalToday: 0,
+    fetalYesterday: 0,
     contractionToday: 0,
     lastUpdated: null,
     typeCounts: {}
   };
 
+  const yesterday = yesterdayISO();
   const today = todayISO();
 
   records.forEach(r => {
@@ -405,9 +402,10 @@ function computeDashboard(records) {
       }
     }
 
-    if (r.type === 'fetal_movement' && r.date === today) {
+    // Fetal movement: sum for YESTERDAY (the day is final)
+    if (r.type === 'fetal_movement' && r.date === yesterday) {
       const c = parseInt(r.data && r.data.count, 10);
-      if (!isNaN(c)) stats.fetalToday += c;
+      if (!isNaN(c)) stats.fetalYesterday += c;
     }
 
     if (r.type === 'contraction' && r.date === today) {
@@ -497,9 +495,9 @@ function renderDashboard(records, container) {
         <div class="dash-sub">${bpSub}</div>
       </div>
       <div class="dash-stat">
-        <div class="dash-label">Fetal Movement Today</div>
-        <div class="dash-value">${s.fetalToday}</div>
-        <div class="dash-sub">${formatDate(todayISO())}</div>
+        <div class="dash-label">Fetal Movement Yesterday</div>
+        <div class="dash-value">${s.fetalYesterday}</div>
+        <div class="dash-sub">${formatDate(yesterdayISO())}</div>
       </div>
       <div class="dash-stat">
         <div class="dash-label">Last Updated</div>
