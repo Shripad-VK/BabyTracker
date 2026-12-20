@@ -127,10 +127,10 @@ body {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 400px;
-  padding: 2.5rem 2.25rem 2.25rem;
+  max-width: 430px;
+  padding: 1.75rem 2rem 2.25rem;
   border-radius: var(--r-xl);
-  background: rgba(255,255,255,.86);
+  background: rgba(255,255,255,.88);
   border: 1px solid rgba(255,255,255,.55);
   box-shadow: var(--shadow-lg);
   backdrop-filter: blur(18px) saturate(160%);
@@ -143,9 +143,30 @@ body {
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+/* Hero image at top of login card */
+.login-hero {
+  position: relative;
+  width: 100%;
+  height: 240px;
+  max-height: 40vh;
+  margin: -0.25rem 0 1.25rem;
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: #0b1020;
+  box-shadow: var(--shadow-md);
+  border: 1px solid rgba(255,255,255,.18);
+}
+.login-hero-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 35%;
+  display: block;
+}
+
 .login-card h1 {
   margin: 0 0 .25rem;
-  font-size: 1.9rem;
+  font-size: 1.75rem;
   font-weight: 800;
   letter-spacing: -.02em;
   background: var(--brand-grad);
@@ -155,7 +176,7 @@ body {
 }
 
 .login-card .subtitle {
-  margin: 0 0 1.75rem;
+  margin: 0 0 1.25rem;
   color: var(--text-soft);
   font-size: .92rem;
   letter-spacing: .02em;
@@ -163,7 +184,7 @@ body {
 
 .login-card label {
   display: block;
-  margin-top: 1.1rem;
+  margin-top: 1rem;
   margin-bottom: .35rem;
   font-size: .82rem;
   font-weight: 700;
@@ -207,7 +228,7 @@ body {
 
 .login-card button[type="submit"] {
   width: 100%;
-  margin-top: 1.75rem;
+  margin-top: 1.5rem;
   padding: .85rem 1rem;
   border: none;
   border-radius: var(--r-md);
@@ -609,8 +630,8 @@ body {
 .carousel-viewport {
   position: relative;
   width: 100%;
-  aspect-ratio: 3 / 4;           /* portrait */
-  max-height: 72vh;              /* avoid absurdly tall on desktop */
+  aspect-ratio: 3 / 4;
+  max-height: 72vh;
   border-radius: var(--r-md);
   overflow: hidden;
   background: #0b1020;
@@ -1252,8 +1273,9 @@ body {
    ============================================================ */
 
 @media (max-width: 640px) {
-  .login-card { padding: 2rem 1.5rem; }
-  .login-card h1 { font-size: 1.6rem; }
+  .login-card { padding: 1.35rem 1.35rem 1.75rem; border-radius: var(--r-lg); }
+  .login-card h1 { font-size: 1.55rem; }
+  .login-hero { height: 220px; max-height: 38vh; margin-bottom: 1rem; }
 
   .topbar { padding: .75rem 1rem; }
   .brand { font-size: 1.05rem; }
