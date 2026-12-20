@@ -1,4 +1,4 @@
-// js/app.js — v4 (pagination + type filters)
+// js/app.js — v5 (authBtn gets .connected class after auth)
 (function() {
   const role = sessionStorage.getItem('role');
   if (!role) {
@@ -71,6 +71,7 @@
   waitForGoogle(() => {
     initGoogleAuth(async () => {
       els.authBtn.textContent = 'Connected';
+      els.authBtn.classList.add('connected');
       els.exportBtn.disabled = false;
       await loadRecords();
     });
@@ -223,14 +224,11 @@
 
       renderDashboard(allRecords, els.dashboard);
 
-      // Build filter options from the loaded data
       buildTypeFilterOptions(els.recordsTypeFilter, allRecords, false);
       buildTypeFilterOptions(els.carouselTypeFilter, allRecords, true);
 
-      // Carousel respects current filter selection (default 'all')
       renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
 
-      // Records respects current filter + page
       recordsState.filterType = els.recordsTypeFilter.value || 'all';
       recordsState.page = 1;
       renderRecordsPaged(allRecords, els.recordsList, els.recordsPager);
