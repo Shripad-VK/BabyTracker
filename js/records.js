@@ -1,5 +1,5 @@
-// js/records.js — v4 (caption below image with date + lightbox full view)
-console.log('[records.js] v4 loaded — caption below image with date, lightbox on click');
+// js/records.js — v5 (pagination + type filters for records and carousel)
+console.log('[records.js] v5 loaded — pagination + type filters');
 
 const RECORD_TYPES = {
   // Pregnancy
@@ -167,6 +167,47 @@ function buildTypeOptions(selectEl) {
   });
 }
 
+/**
+ * Populate a filter <select> with "All Types" plus only the types
+ * that actually appear in the given records (sorted by label).
+ */
+function buildTypeFilterOptions(selectEl, records, onlyWithImages) {
+  if (!selectEl) return;
+  const currentVal = selectEl.value || 'all';
+  const present = new Set();
+  records.forEach(r => {
+    if (!r || !r.type) return;
+    if (onlyWithImages && !(r.data && r.data.image_file_id)) return;
+    present.add(r.type);
+  });
+
+  const options = Array.from(present).sort((a, b) => {
+    const la = RECORD_TYPES[a] ? RECORD_TYPES[a].label : a;
+    const lb = RECORD_TYPES[b] ? RECORD_TYPES[b].label : b;
+    return la.localeCompare(lb);
+  });
+
+  selectEl.innerHTML = '';
+  const allOpt = document.createElement('option');
+  allOpt.value = 'all';
+  allOpt.textContent = 'All Types';
+  selectEl.appendChild(allOpt);
+
+  options.forEach(typeKey => {
+    const o = document.createElement('option');
+    o.value = typeKey;
+    o.textContent = RECORD_TYPES[typeKey] ? RECORD_TYPES[typeKey].label : typeKey;
+    selectEl.appendChild(o);
+  });
+
+  // Preserve previous selection if still valid, else reset to "all"
+  if (Array.from(selectEl.options).some(o => o.value === currentVal)) {
+    selectEl.value = currentVal;
+  } else {
+    selectEl.value = 'all';
+  }
+}
+
 function buildDynamicFields(typeKey, container) {
   container.innerHTML = '';
   const def = RECORD_TYPES[typeKey];
@@ -210,39 +251,117 @@ function formatFieldValue(typeKey, fieldName, value) {
   return value;
 }
 
-function renderRecords(records, container) {
-  if (!records.length) {
-    container.innerHTML = '<p class="muted">No records yet.</p>';
-    return;
-  }
-  const sorted = [...records].sort((a, b) => {
-    if (a.date !== b.date) return b.date.localeCompare(a.date);
-    return (b.created_at || '').localeCompare(a.created_at || '');
-  });
-  container.innerHTML = '';
-  sorted.forEach(r => {
-    const div = document.createElement('div');
-    div.className = 'record';
-    const def = RECORD_TYPES[r.type];
-    const typeLabel = def ? def.label : r.type;
-    const dataParts = Object.entries(r.data || {})
-      .filter(([k]) => k !== 'image_file_id' && k !== 'image_name')
-      .map(([k, v]) => `${fieldLabel(r.type, k)}: ${escapeHtml(String(formatFieldValue(r.type, k, v)))}`);
-    const hasImage = r.data && r.data.image_file_id;
-    const dataStr = dataParts.join(' · ');
-    div.innerHTML = `
-      <div class="meta">${formatDate(r.date)} · ${escapeHtml(typeLabel)} · by ${escapeHtml(r.by || '')}</div>
-      <div class="body">${dataStr || '(no data)'}${hasImage ? ' · 📎 image attached' : ''}</div>
-      ${r.note ? `<div class="note">${escapeHtml(r.note)}</div>` : ''}
-    `;
-    container.appendChild(div);
-  });
-}
-
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({
     '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
   }[c]));
+}
+
+/* ============================================================
+   Records list (paginated + type filter)
+   ============================================================ */
+
+const RECORDS_PER_PAGE = 10;
+
+function filterAndSortRecords(records, filterType) {
+  let list = records || [];
+  if (filterType && filterType !== 'all') {
+    list = list.filter(r => r.type === filterType);
+  }
+  return [...list].sort((a, b) => {
+    if (a.date !== b.date) return b.date.localeCompare(a.date);
+    return (b.created_at || '').localeCompare(a.created_at || '');
+  });
+}
+
+function buildRecordItemHtml(r) {
+  const def = RECORD_TYPES[r.type];
+  const typeLabel = def ? def.label : r.type;
+  const dataParts = Object.entries(r.data || {})
+    .filter(([k]) => k !== 'image_file_id' && k !== 'image_name')
+    .map(([k, v]) => `${fieldLabel(r.type, k)}: ${escapeHtml(String(formatFieldValue(r.type, k, v)))}`);
+  const hasImage = r.data && r.data.image_file_id;
+  const dataStr = dataParts.join(' · ');
+  return `
+    <div class="meta">${formatDate(r.date)} · ${escapeHtml(typeLabel)} · by ${escapeHtml(r.by || '')}</div>
+    <div class="body">${dataStr || '(no data)'}${hasImage ? ' · 📎 image attached' : ''}</div>
+    ${r.note ? `<div class="note">${escapeHtml(r.note)}</div>` : ''}
+  `;
+}
+
+/**
+ * Render a page of records into `container` and the pager into `pagerContainer`.
+ * State: recordsState { page, filterType }.
+ */
+const recordsState = {
+  page: 1,
+  filterType: 'all'
+};
+
+function renderRecordsPaged(records, container, pagerContainer, onPageChange) {
+  const filtered = filterAndSortRecords(records, recordsState.filterType);
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / RECORDS_PER_PAGE));
+
+  if (recordsState.page > totalPages) recordsState.page = totalPages;
+  if (recordsState.page < 1) recordsState.page = 1;
+
+  if (!total) {
+    container.innerHTML = '<p class="muted">No records match this filter.</p>';
+    if (pagerContainer) pagerContainer.innerHTML = '';
+    return;
+  }
+
+  const start = (recordsState.page - 1) * RECORDS_PER_PAGE;
+  const pageItems = filtered.slice(start, start + RECORDS_PER_PAGE);
+
+  container.innerHTML = '';
+  pageItems.forEach(r => {
+    const div = document.createElement('div');
+    div.className = 'record';
+    div.innerHTML = buildRecordItemHtml(r);
+    container.appendChild(div);
+  });
+
+  if (!pagerContainer) return;
+
+  const infoText = `Showing ${start + 1}–${Math.min(start + RECORDS_PER_PAGE, total)} of ${total}`;
+  pagerContainer.innerHTML = `
+    <button type="button" class="pager-btn" data-page="prev" ${recordsState.page <= 1 ? 'disabled' : ''}>‹ Prev</button>
+    <span class="pager-info">${infoText} · Page ${recordsState.page} of ${totalPages}</span>
+    <button type="button" class="pager-btn" data-page="next" ${recordsState.page >= totalPages ? 'disabled' : ''}>Next ›</button>
+  `;
+
+  pagerContainer.querySelector('[data-page="prev"]').addEventListener('click', () => {
+    if (recordsState.page > 1) {
+      recordsState.page -= 1;
+      if (onPageChange) onPageChange();
+      renderRecordsPaged(records, container, pagerContainer, onPageChange);
+    }
+  });
+  pagerContainer.querySelector('[data-page="next"]').addEventListener('click', () => {
+    if (recordsState.page < totalPages) {
+      recordsState.page += 1;
+      if (onPageChange) onPageChange();
+      renderRecordsPaged(records, container, pagerContainer, onPageChange);
+    }
+  });
+}
+
+/* Backwards-compatible wrapper (still used if anything calls renderRecords) */
+function renderRecords(records, container) {
+  const filtered = filterAndSortRecords(records, 'all');
+  if (!filtered.length) {
+    container.innerHTML = '<p class="muted">No records yet.</p>';
+    return;
+  }
+  container.innerHTML = '';
+  filtered.forEach(r => {
+    const div = document.createElement('div');
+    div.className = 'record';
+    div.innerHTML = buildRecordItemHtml(r);
+    container.appendChild(div);
+  });
 }
 
 /* ============================================================
@@ -396,7 +515,7 @@ function renderDashboard(records, container) {
 }
 
 /* ============================================================
-   Memory Carousel (pre-fetched, cached, caption BELOW image with date)
+   Memory Carousel (pre-fetched, cached, caption BELOW image, filterable)
    ============================================================ */
 
 const carouselState = {
@@ -406,23 +525,21 @@ const carouselState = {
   timer: null,
   blobUrls: [],
   autoplayMs: 4500,
-  loadToken: 0
+  loadToken: 0,
+  filterType: 'all'
 };
 
-function collectImageRecords(records) {
-  return records
-    .filter(r => r.data && r.data.image_file_id)
-    .sort((a, b) => {
-      if (a.date !== b.date) return b.date.localeCompare(a.date);
-      return (b.created_at || '').localeCompare(a.created_at || '');
-    });
+function collectImageRecords(records, filterType) {
+  let list = (records || []).filter(r => r.data && r.data.image_file_id);
+  if (filterType && filterType !== 'all') {
+    list = list.filter(r => r.type === filterType);
+  }
+  return list.sort((a, b) => {
+    if (a.date !== b.date) return b.date.localeCompare(a.date);
+    return (b.created_at || '').localeCompare(a.created_at || '');
+  });
 }
 
-/**
- * Full caption for a carousel slide.
- * Priority: note > description > category > doctor > name > type label.
- * Note is preserved in full (no truncation).
- */
 function buildCarouselCaption(r) {
   const data = r.data || {};
   const pick = (v) => (v != null && String(v).trim()) ? String(v).trim() : '';
@@ -570,12 +687,17 @@ function closeLightbox() {
 }
 
 /* ============================================================
-   Carousel render
+   Carousel render (with optional type filter)
    ============================================================ */
 
-async function renderCarousel(records, container) {
+async function renderCarousel(records, container, filterType) {
   const card = document.getElementById('carouselCard');
-  const recs = collectImageRecords(records);
+
+  if (filterType !== undefined) {
+    carouselState.filterType = filterType;
+  }
+
+  const recs = collectImageRecords(records, carouselState.filterType);
 
   stopCarouselAutoplay();
   revokeCarouselUrls();
@@ -591,7 +713,7 @@ async function renderCarousel(records, container) {
 
   if (card) card.style.display = '';
   carouselState.records = recs;
-  if (carouselState.index >= recs.length) carouselState.index = 0;
+  carouselState.index = 0;
 
   container.innerHTML = `
     <div class="carousel">
@@ -634,7 +756,7 @@ async function renderCarousel(records, container) {
   }
 
   carouselState.slides = slides;
-  if (carouselState.index >= slides.length) carouselState.index = 0;
+  carouselState.index = 0;
 
   const dotsWrap = container.querySelector('.carousel-dots');
   dotsWrap.innerHTML = slides.map((_, i) =>
