@@ -1,5 +1,5 @@
-// js/records.js — v7 (human-readable record cards)
-console.log('[records.js] v7 loaded — human-readable record cards');
+// js/records.js — v8 (Mom Weight, clickable record images)
+console.log('[records.js] v8 loaded — Mom Weight + clickable record photos');
 
 const RECORD_TYPES = {
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -278,7 +278,7 @@ function escapeHtml(s) {
 const TYPE_META = {
   fetal_movement: { icon: '🦶', title: 'Kick Count' },
   contraction:    { icon: '⏱️', title: 'Contraction' },
-  weight:         { icon: '⚖️', title: 'Baby Weight' },
+  weight:         { icon: '⚖️', title: 'Mom Weight' },     // ← changed
   blood_pressure: { icon: '❤️', title: 'Blood Pressure' },
   symptom:        { icon: '🩹', title: 'Symptom' },
   checkup:        { icon: '🩺', title: 'Prenatal Checkup' },
@@ -310,10 +310,6 @@ function formatDurationShort(mins) {
   return `${h}h ${m}m`;
 }
 
-/**
- * Returns { summary, details, extra } where summary is the one big readable line,
- * details is a comma list of secondary facts, extra is for long text (notes etc).
- */
 function buildHumanSummary(r) {
   const d = r.data || {};
   switch (r.type) {
@@ -415,7 +411,6 @@ function buildHumanSummary(r) {
       return { summary: parts.join(' — ') || 'Milestone', details: '' };
     }
     default: {
-      // Fallback for unknown/manual types
       const parts = Object.entries(d)
         .filter(([k, v]) => v != null && v !== '' && k !== 'image_file_id' && k !== 'image_name')
         .map(([k, v]) => `${fieldLabel(r.type, k)}: ${v}`);
@@ -450,26 +445,24 @@ function buildRecordItemHtml(r) {
   const hasImage = r.data && r.data.image_file_id;
   const note = (r.note || '').trim();
 
-  // For scan report / milestone the note is the main content — show it big
   let summaryLine = human.summary;
-  let bodyHtml = '';
 
-  // If the note is the "main story" for this type (ultrasound, checkup, milestone) and summary is generic,
-  // show the note as the main summary.
   if (note && (r.type === 'ultrasound' || r.type === 'checkup')) {
     summaryLine = note;
   }
 
-  // Build details line (smaller facts)
   const detailPieces = [];
   if (human.details && !(note && r.type === 'ultrasound' && human.details === note)) {
     detailPieces.push(human.details);
   }
-  // If note wasn't used as summary, show it below
   const showNoteBelow = note && !(r.type === 'ultrasound' || r.type === 'checkup');
 
-  bodyHtml = `
-    <div class="rec-row">
+  const photoBtn = hasImage
+    ? `<button type="button" class="rec-view-photo" data-record-id="${escapeHtml(r.id)}" aria-label="View attached photo">📎 View Photo</button>`
+    : '';
+
+  return `
+    <div class="rec-row" data-record-id="${escapeHtml(r.id)}" ${hasImage ? 'data-has-image="1"' : ''}>
       <div class="rec-icon" aria-hidden="true">${meta.icon}</div>
       <div class="rec-main">
         <div class="rec-head">
@@ -484,13 +477,78 @@ function buildRecordItemHtml(r) {
             <span class="rec-avatar" style="background:${who.color}">${escapeHtml(who.short)}</span>
             ${escapeHtml(who.label)}
           </span>
-          ${hasImage ? `<span class="rec-pill">📎 Photo attached</span>` : ''}
+          ${photoBtn}
         </div>
       </div>
     </div>
   `;
+}
 
-  return bodyHtml;
+/* ============================================================
+   Clickable record images → full-screen lightbox
+   ============================================================ */
+
+const recordImageCache = new Map(); // fileId -> blobUrl
+
+async function getRecordImageUrl(fileId) {
+  if (recordImageCache.has(fileId)) return recordImageCache.get(fileId);
+  const url = await fetchImageBlobUrl(fileId);
+  recordImageCache.set(fileId, url);
+  return url;
+}
+
+let recordImageLookup = {};
+
+function rebuildRecordImageLookup(records) {
+  recordImageLookup = {};
+  (records || []).forEach(r => {
+    if (r && r.id) recordImageLookup[r.id] = r;
+  });
+}
+
+async function openRecordImageLightbox(recordId, btn) {
+  const rec = recordImageLookup[recordId];
+  if (!rec || !(rec.data && rec.data.image_file_id)) return;
+
+  if (btn) {
+    btn.disabled = true;
+    btn.dataset.originalText = btn.dataset.originalText || btn.textContent;
+    btn.textContent = 'Loading photo…';
+  }
+
+  try {
+    const url = await getRecordImageUrl(rec.data.image_file_id);
+    openLightbox(rec, url);
+  } catch (err) {
+    console.error('Failed to load record image:', err);
+    alert('Could not load photo: ' + err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = btn.dataset.originalText || '📎 View Photo';
+    }
+  }
+}
+
+function attachRecordImageClickHandler(container) {
+  if (!container || container.dataset.imgClickBound === '1') return;
+  container.dataset.imgClickBound = '1';
+
+  container.addEventListener('click', (e) => {
+    const photoBtn = e.target.closest('.rec-view-photo');
+    if (photoBtn) {
+      e.stopPropagation();
+      openRecordImageLightbox(photoBtn.dataset.recordId, photoBtn);
+      return;
+    }
+
+    const row = e.target.closest('.rec-row[data-has-image="1"]');
+    if (row) {
+      const id = row.dataset.recordId;
+      const btn = row.querySelector('.rec-view-photo');
+      openRecordImageLightbox(id, btn);
+    }
+  });
 }
 
 /* ============================================================
@@ -516,6 +574,8 @@ const recordsState = {
 };
 
 function renderRecordsPaged(records, container, pagerContainer, onPageChange) {
+  rebuildRecordImageLookup(records);
+
   const filtered = filterAndSortRecords(records, recordsState.filterType);
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / RECORDS_PER_PAGE));
@@ -539,6 +599,8 @@ function renderRecordsPaged(records, container, pagerContainer, onPageChange) {
     div.innerHTML = buildRecordItemHtml(r);
     container.appendChild(div);
   });
+
+  attachRecordImageClickHandler(container);
 
   if (!pagerContainer) return;
 
@@ -566,6 +628,7 @@ function renderRecordsPaged(records, container, pagerContainer, onPageChange) {
 }
 
 function renderRecords(records, container) {
+  rebuildRecordImageLookup(records);
   const filtered = filterAndSortRecords(records, 'all');
   if (!filtered.length) {
     container.innerHTML = '<p class="muted">No records yet.</p>';
@@ -578,6 +641,7 @@ function renderRecords(records, container) {
     div.innerHTML = buildRecordItemHtml(r);
     container.appendChild(div);
   });
+  attachRecordImageClickHandler(container);
 }
 
 /* ============================================================
@@ -954,7 +1018,7 @@ async function renderCarousel(records, container, filterType) {
   const results = await Promise.all(
     recs.map(async r => {
       try {
-        const url = await fetchImageBlobUrl(r.data.image_file_id);
+        const url = await getRecordImageUrl(r.data.image_file_id);
         carouselState.blobUrls.push(url);
         return { record: r, blobUrl: url };
       } catch (err) {

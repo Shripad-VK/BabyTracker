@@ -1189,6 +1189,8 @@ body {
   gap: .9rem;
   align-items: flex-start;
 }
+.rec-row[data-has-image="1"] { cursor: pointer; }
+.rec-row[data-has-image="1"]:active { transform: scale(.995); }
 
 .rec-icon {
   flex: none;
@@ -1294,17 +1296,35 @@ body {
   box-shadow: var(--shadow-sm);
 }
 
-.rec-pill {
+/* Clickable "View Photo" button */
+.rec-view-photo {
   display: inline-flex;
   align-items: center;
-  gap: .25rem;
-  padding: .2rem .55rem;
+  gap: .3rem;
+  padding: .3rem .7rem;
+  border: 1.5px solid var(--brand);
   border-radius: var(--r-pill);
   background: var(--brand-soft);
   color: var(--brand);
-  font-size: .72rem;
+  font-family: inherit;
+  font-size: .74rem;
   font-weight: 700;
   letter-spacing: .02em;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease),
+              color var(--dur) var(--ease),
+              border-color var(--dur) var(--ease),
+              transform var(--dur) var(--ease);
+}
+.rec-view-photo:hover:not(:disabled) {
+  background: var(--brand);
+  color: #fff;
+  transform: translateY(-1px);
+}
+.rec-view-photo:active:not(:disabled) { transform: translateY(0); }
+.rec-view-photo:disabled {
+  opacity: .7;
+  cursor: progress;
 }
 
 /* Pager */
@@ -1403,7 +1423,6 @@ body {
   .row label { flex-basis: 100%; }
   #recordForm button[type="submit"] { width: 100%; }
 
-  /* Records cards on mobile */
   .records-list .record { padding: .85rem .85rem; }
   .rec-icon { width: 38px; height: 38px; font-size: 1.2rem; border-radius: 10px; }
   .rec-summary { font-size: 1.05rem; }

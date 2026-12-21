@@ -1,4 +1,4 @@
-// js/app.js — v5 (authBtn gets .connected class after auth)
+// js/app.js — v6 (record image lightbox is handled by records.js; no JS changes required here)
 (function() {
   const role = sessionStorage.getItem('role');
   if (!role) {
