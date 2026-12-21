@@ -1,8 +1,7 @@
-// js/records.js — v6 (fetal movement card shows yesterday)
-console.log('[records.js] v6 loaded — Fetal Movement card shows yesterday');
+// js/records.js — v7 (human-readable record cards)
+console.log('[records.js] v7 loaded — human-readable record cards');
 
 const RECORD_TYPES = {
-  // Pregnancy
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
     { name: 'count', label: 'Count', type: 'number' },
     { name: 'duration_minutes', label: 'Duration (min)', type: 'number' }
@@ -29,8 +28,6 @@ const RECORD_TYPES = {
   ]},
   ultrasound: { label: 'Ultrasound / Scan', fields: [] },
   bump_photo: { label: 'Bump Photo', fields: [] },
-
-  // Postpartum
   feeding: { label: 'Feeding', fields: [
     { name: 'method', label: 'Method (breast/bottle/solid)', type: 'text' },
     { name: 'amount_ml', label: 'Amount (ml)', type: 'number' },
@@ -83,7 +80,7 @@ const POSTPARTUM_MONTHS = [
 ];
 
 /* ============================================================
-   Date / Time Formatters  (DD-MM-YYYY and DD-MM-YYYY HH:MM AM/PM)
+   Date / Time Formatters
    ============================================================ */
 
 function pad2(n) { return String(n).padStart(2, '0'); }
@@ -93,6 +90,24 @@ function formatDate(isoDate) {
   const m = String(isoDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return String(isoDate);
   return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+function formatDateHuman(isoDate) {
+  if (!isoDate) return '';
+  const m = String(isoDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(isoDate);
+  const y = +m[1], mo = +m[2], d = +m[3];
+  const target = new Date(y, mo - 1, d);
+  const today = new Date(); today.setHours(0,0,0,0);
+  const diffDays = Math.round((today - target) / 86400000);
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const short = `${d} ${months[mo-1]} ${y}`;
+  if (diffDays === 0) return `Today · ${short}`;
+  if (diffDays === 1) return `Yesterday · ${short}`;
+  if (diffDays === 2) return `2 days ago · ${short}`;
+  if (diffDays >= 3 && diffDays <= 6) return `${days[target.getDay()]} · ${short}`;
+  return short;
 }
 
 function formatTime(hhmm) {
@@ -240,9 +255,7 @@ function fieldLabel(typeKey, fieldName) {
     const f = def.fields.find(x => x.name === fieldName);
     if (f) return f.label;
   }
-  return fieldName
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, c => c.toUpperCase());
+  return fieldName.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
 function formatFieldValue(typeKey, fieldName, value) {
@@ -256,6 +269,228 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({
     '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
   }[c]));
+}
+
+/* ============================================================
+   Human-readable record rendering
+   ============================================================ */
+
+const TYPE_META = {
+  fetal_movement: { icon: '🦶', title: 'Kick Count' },
+  contraction:    { icon: '⏱️', title: 'Contraction' },
+  weight:         { icon: '⚖️', title: 'Baby Weight' },
+  blood_pressure: { icon: '❤️', title: 'Blood Pressure' },
+  symptom:        { icon: '🩹', title: 'Symptom' },
+  checkup:        { icon: '🩺', title: 'Prenatal Checkup' },
+  ultrasound:     { icon: '📷', title: 'Scan Report' },
+  bump_photo:     { icon: '🤰', title: 'Bump Photo' },
+  feeding:        { icon: '🍼', title: 'Feeding' },
+  sleep:          { icon: '😴', title: 'Sleep' },
+  diaper:         { icon: '🧷', title: 'Diaper' },
+  pumping:        { icon: '🥛', title: 'Pumping' },
+  growth:         { icon: '📏', title: 'Growth Check' },
+  vaccine:        { icon: '💉', title: 'Vaccine' },
+  medication:     { icon: '💊', title: 'Medication' },
+  milestone:      { icon: '🎉', title: 'Milestone' }
+};
+
+function humanTypeMeta(typeKey) {
+  if (TYPE_META[typeKey]) return TYPE_META[typeKey];
+  const def = RECORD_TYPES[typeKey];
+  return { icon: '📝', title: def ? def.label : typeKey };
+}
+
+function formatDurationShort(mins) {
+  const n = parseInt(mins, 10);
+  if (isNaN(n) || n <= 0) return '';
+  if (n < 60) return `${n} min`;
+  const h = Math.floor(n / 60);
+  const m = n % 60;
+  if (m === 0) return h === 1 ? '1 hour' : `${h} hours`;
+  return `${h}h ${m}m`;
+}
+
+/**
+ * Returns { summary, details, extra } where summary is the one big readable line,
+ * details is a comma list of secondary facts, extra is for long text (notes etc).
+ */
+function buildHumanSummary(r) {
+  const d = r.data || {};
+  switch (r.type) {
+    case 'fetal_movement': {
+      const c = parseInt(d.count, 10);
+      const dur = formatDurationShort(d.duration_minutes);
+      return {
+        summary: isNaN(c) ? 'Kick count recorded' : `${c} kicks`,
+        details: dur ? `over ${dur}` : ''
+      };
+    }
+    case 'contraction': {
+      const st = formatTime(d.start_time);
+      const dur = d.duration_seconds ? `${d.duration_seconds} sec` : '';
+      const gap = d.interval_minutes ? `every ${d.interval_minutes} min` : '';
+      return {
+        summary: st ? `Started ${st}` : 'Contraction',
+        details: [dur, gap].filter(Boolean).join(' · ')
+      };
+    }
+    case 'weight': {
+      const v = parseFloat(d.kg);
+      return {
+        summary: isNaN(v) ? 'Weight recorded' : `${v} kg`,
+        details: ''
+      };
+    }
+    case 'blood_pressure': {
+      if (d.systolic || d.diastolic) {
+        return { summary: `${d.systolic || '?'} / ${d.diastolic || '?'}`, details: '' };
+      }
+      return { summary: 'Blood pressure recorded', details: '' };
+    }
+    case 'growth': {
+      const parts = [];
+      if (d.weight_kg) parts.push(`${d.weight_kg} kg`);
+      if (d.height_cm) parts.push(`${d.height_cm} cm`);
+      if (d.head_cm) parts.push(`head ${d.head_cm} cm`);
+      return { summary: parts.join(' · ') || 'Growth recorded', details: '' };
+    }
+    case 'symptom': {
+      const name = d.name || 'Symptom';
+      const sev = d.severity ? `severity ${d.severity}/5` : '';
+      return { summary: name, details: sev };
+    }
+    case 'checkup': {
+      const doc = d.doctor ? `Doctor: ${d.doctor}` : 'Checkup';
+      return { summary: doc, details: d.notes || '' };
+    }
+    case 'ultrasound':
+      return { summary: 'Scan report', details: '' };
+    case 'bump_photo':
+      return { summary: 'Bump photo', details: '' };
+    case 'feeding': {
+      const parts = [];
+      if (d.method) parts.push(d.method);
+      if (d.amount_ml) parts.push(`${d.amount_ml} ml`);
+      if (d.side) parts.push(d.side === 'both' ? 'both sides' : d.side === 'L' ? 'left' : d.side === 'R' ? 'right' : d.side);
+      const dur = formatDurationShort(d.duration_minutes);
+      return {
+        summary: parts.join(' · ') || 'Feeding recorded',
+        details: dur ? `${dur}` : ''
+      };
+    }
+    case 'sleep': {
+      const st = formatTime(d.start_time);
+      const en = formatTime(d.end_time);
+      const dur = formatDurationShort(d.duration_minutes);
+      return {
+        summary: (st && en) ? `${st} → ${en}` : 'Sleep recorded',
+        details: dur
+      };
+    }
+    case 'diaper':
+      return { summary: d.kind ? capitalize(d.kind) + ' diaper' : 'Diaper change', details: '' };
+    case 'pumping': {
+      const parts = [];
+      if (d.amount_ml) parts.push(`${d.amount_ml} ml`);
+      const dur = formatDurationShort(d.duration_minutes);
+      if (dur) parts.push(dur);
+      return { summary: parts.join(' · ') || 'Pumping recorded', details: '' };
+    }
+    case 'vaccine': {
+      const parts = [];
+      if (d.name) parts.push(d.name);
+      if (d.dose) parts.push(d.dose);
+      return { summary: parts.join(' · ') || 'Vaccine', details: '' };
+    }
+    case 'medication': {
+      const parts = [];
+      if (d.name) parts.push(d.name);
+      if (d.dose) parts.push(d.dose);
+      return { summary: parts.join(' · ') || 'Medication', details: d.reason || '' };
+    }
+    case 'milestone': {
+      const parts = [];
+      if (d.category) parts.push(d.category);
+      if (d.description) parts.push(d.description);
+      return { summary: parts.join(' — ') || 'Milestone', details: '' };
+    }
+    default: {
+      // Fallback for unknown/manual types
+      const parts = Object.entries(d)
+        .filter(([k, v]) => v != null && v !== '' && k !== 'image_file_id' && k !== 'image_name')
+        .map(([k, v]) => `${fieldLabel(r.type, k)}: ${v}`);
+      return { summary: parts[0] || 'Record', details: parts.slice(1).join(' · ') };
+    }
+  }
+}
+
+function capitalize(s) {
+  s = String(s);
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+function roleAvatar(role) {
+  const r = (role || '?').toLowerCase();
+  const map = {
+    mother: { label: 'Mother', short: 'M', color: '#ec4899' },
+    father: { label: 'Father', short: 'F', color: '#3b82f6' },
+    grandma: { label: 'Grandma', short: 'GM', color: '#a855f7' },
+    grandpa: { label: 'Grandpa', short: 'GP', color: '#6366f1' },
+    aunt: { label: 'Aunt', short: 'A', color: '#f59e0b' },
+    uncle: { label: 'Uncle', short: 'U', color: '#10b981' },
+    other: { label: 'Family', short: '?', color: '#64748b' }
+  };
+  return map[r] || { label: capitalize(role || 'Family'), short: '?', color: '#64748b' };
+}
+
+function buildRecordItemHtml(r) {
+  const meta = humanTypeMeta(r.type);
+  const human = buildHumanSummary(r);
+  const who = roleAvatar(r.by);
+  const hasImage = r.data && r.data.image_file_id;
+  const note = (r.note || '').trim();
+
+  // For scan report / milestone the note is the main content — show it big
+  let summaryLine = human.summary;
+  let bodyHtml = '';
+
+  // If the note is the "main story" for this type (ultrasound, checkup, milestone) and summary is generic,
+  // show the note as the main summary.
+  if (note && (r.type === 'ultrasound' || r.type === 'checkup')) {
+    summaryLine = note;
+  }
+
+  // Build details line (smaller facts)
+  const detailPieces = [];
+  if (human.details && !(note && r.type === 'ultrasound' && human.details === note)) {
+    detailPieces.push(human.details);
+  }
+  // If note wasn't used as summary, show it below
+  const showNoteBelow = note && !(r.type === 'ultrasound' || r.type === 'checkup');
+
+  bodyHtml = `
+    <div class="rec-row">
+      <div class="rec-icon" aria-hidden="true">${meta.icon}</div>
+      <div class="rec-main">
+        <div class="rec-head">
+          <span class="rec-title">${escapeHtml(meta.title)}</span>
+          <span class="rec-date">${escapeHtml(formatDateHuman(r.date))}</span>
+        </div>
+        <div class="rec-summary">${escapeHtml(summaryLine)}</div>
+        ${detailPieces.length ? `<div class="rec-details">${detailPieces.map(escapeHtml).join(' · ')}</div>` : ''}
+        ${showNoteBelow ? `<div class="rec-note">${escapeHtml(note)}</div>` : ''}
+        <div class="rec-foot">
+          <span class="rec-author">
+            <span class="rec-avatar" style="background:${who.color}">${escapeHtml(who.short)}</span>
+            ${escapeHtml(who.label)}
+          </span>
+          ${hasImage ? `<span class="rec-pill">📎 Photo attached</span>` : ''}
+        </div>
+      </div>
+    </div>
+  `;
+
+  return bodyHtml;
 }
 
 /* ============================================================
@@ -273,21 +508,6 @@ function filterAndSortRecords(records, filterType) {
     if (a.date !== b.date) return b.date.localeCompare(a.date);
     return (b.created_at || '').localeCompare(a.created_at || '');
   });
-}
-
-function buildRecordItemHtml(r) {
-  const def = RECORD_TYPES[r.type];
-  const typeLabel = def ? def.label : r.type;
-  const dataParts = Object.entries(r.data || {})
-    .filter(([k]) => k !== 'image_file_id' && k !== 'image_name')
-    .map(([k, v]) => `${fieldLabel(r.type, k)}: ${escapeHtml(String(formatFieldValue(r.type, k, v)))}`);
-  const hasImage = r.data && r.data.image_file_id;
-  const dataStr = dataParts.join(' · ');
-  return `
-    <div class="meta">${formatDate(r.date)} · ${escapeHtml(typeLabel)} · by ${escapeHtml(r.by || '')}</div>
-    <div class="body">${dataStr || '(no data)'}${hasImage ? ' · 📎 image attached' : ''}</div>
-    ${r.note ? `<div class="note">${escapeHtml(r.note)}</div>` : ''}
-  `;
 }
 
 const recordsState = {
@@ -315,7 +535,7 @@ function renderRecordsPaged(records, container, pagerContainer, onPageChange) {
   container.innerHTML = '';
   pageItems.forEach(r => {
     const div = document.createElement('div');
-    div.className = 'record';
+    div.className = 'record rec-card';
     div.innerHTML = buildRecordItemHtml(r);
     container.appendChild(div);
   });
@@ -354,7 +574,7 @@ function renderRecords(records, container) {
   container.innerHTML = '';
   filtered.forEach(r => {
     const div = document.createElement('div');
-    div.className = 'record';
+    div.className = 'record rec-card';
     div.innerHTML = buildRecordItemHtml(r);
     container.appendChild(div);
   });
@@ -402,7 +622,6 @@ function computeDashboard(records) {
       }
     }
 
-    // Fetal movement: sum for YESTERDAY (the day is final)
     if (r.type === 'fetal_movement' && r.date === yesterday) {
       const c = parseInt(r.data && r.data.count, 10);
       if (!isNaN(c)) stats.fetalYesterday += c;
@@ -513,7 +732,7 @@ function renderDashboard(records, container) {
 }
 
 /* ============================================================
-   Memory Carousel (pre-fetched, cached, caption BELOW image, filterable)
+   Memory Carousel
    ============================================================ */
 
 const carouselState = {
@@ -622,7 +841,7 @@ function updateCarouselSlide(container) {
 }
 
 /* ============================================================
-   Lightbox (same-page full view)
+   Lightbox
    ============================================================ */
 
 function ensureLightbox() {
@@ -685,7 +904,7 @@ function closeLightbox() {
 }
 
 /* ============================================================
-   Carousel render (with optional type filter)
+   Carousel render
    ============================================================ */
 
 async function renderCarousel(records, container, filterType) {
