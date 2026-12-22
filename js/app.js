@@ -1,4 +1,4 @@
-// js/app.js — v6 (record image lightbox is handled by records.js; no JS changes required here)
+// js/app.js — v7
 (function() {
   const role = sessionStorage.getItem('role');
   if (!role) {
@@ -12,6 +12,7 @@
 
   const els = {
     whoami: document.getElementById('whoami'),
+    refreshBtn: document.getElementById('refreshBtn'),
     authBtn: document.getElementById('authBtn'),
     exportBtn: document.getElementById('exportBtn'),
     logoutBtn: document.getElementById('logoutBtn'),
@@ -50,6 +51,16 @@
   buildTypeOptions(els.recType);
   buildDynamicFields(els.recType.value, els.dynamicFields);
 
+  // Wire quick features
+  if (window.quickFeatures) {
+    window.quickFeatures.setRole(role);
+    window.quickFeatures.initQuickOnce();
+    window.quickFeatures.setOnDataChanged((records) => {
+      allRecords = records || [];
+      refreshAllUi();
+    });
+  }
+
   els.recType.addEventListener('change', () => {
     buildDynamicFields(els.recType.value, els.dynamicFields);
   });
@@ -58,6 +69,22 @@
     sessionStorage.removeItem('role');
     sessionStorage.removeItem('gtoken');
     window.location.href = 'index.html';
+  });
+
+  els.refreshBtn.addEventListener('click', async () => {
+    if (!isAuthorized()) {
+      alert('Connect Google Drive first.');
+      return;
+    }
+    const orig = els.refreshBtn.textContent;
+    els.refreshBtn.disabled = true;
+    els.refreshBtn.textContent = '🔄 Loading…';
+    try {
+      await loadRecords();
+    } finally {
+      els.refreshBtn.disabled = false;
+      els.refreshBtn.textContent = orig;
+    }
   });
 
   function waitForGoogle(callback) {
@@ -214,6 +241,26 @@
   });
 
   /* ============================================================
+     Refresh all UI after any data change
+     ============================================================ */
+
+  function refreshAllUi() {
+    renderDashboard(allRecords, els.dashboard);
+
+    buildTypeFilterOptions(els.recordsTypeFilter, allRecords, false);
+    buildTypeFilterOptions(els.carouselTypeFilter, allRecords, true);
+
+    renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
+
+    recordsState.filterType = els.recordsTypeFilter.value || 'all';
+    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager);
+
+    if (window.quickFeatures) {
+      window.quickFeatures.renderAllQuickFeatures(allRecords, els.dashboard);
+    }
+  }
+
+  /* ============================================================
      Load records
      ============================================================ */
 
@@ -221,17 +268,7 @@
     try {
       const data = await readData();
       allRecords = data.records || [];
-
-      renderDashboard(allRecords, els.dashboard);
-
-      buildTypeFilterOptions(els.recordsTypeFilter, allRecords, false);
-      buildTypeFilterOptions(els.carouselTypeFilter, allRecords, true);
-
-      renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
-
-      recordsState.filterType = els.recordsTypeFilter.value || 'all';
-      recordsState.page = 1;
-      renderRecordsPaged(allRecords, els.recordsList, els.recordsPager);
+      refreshAllUi();
     } catch (e) {
       console.error(e);
       els.recordsList.innerHTML = '<p class="muted">Failed to load: ' + escapeHtml(e.message) + '</p>';
@@ -281,12 +318,7 @@
       await writeData(current);
 
       allRecords = current.records;
-
-      renderDashboard(allRecords, els.dashboard);
-      buildTypeFilterOptions(els.recordsTypeFilter, allRecords, false);
-      buildTypeFilterOptions(els.carouselTypeFilter, allRecords, true);
-      renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
-      renderRecordsPaged(allRecords, els.recordsList, els.recordsPager);
+      refreshAllUi();
 
       els.form.reset();
       els.recDate.value = todayISO();
