@@ -1,15 +1,6 @@
-// js/quick.js — v1
-// Pre-birth quick actions:
-//   - Contraction timer (live start/stop)
-//   - Quick-add yesterday's kick count
-//   - Reminder banner (with optional Notification)
-//   - Delivery countdown banner
-//   - Latest scan report card
-console.log('[quick.js] v1 loaded — contraction timer, quick kicks, reminders, countdown, scan card');
-
-/* ============================================================
-   Shared helpers
-   ============================================================ */
+// js/quick.js — v2
+// Pre-birth quick actions + birth-aware countdown
+console.log('[quick.js] v2 loaded — contraction timer, quick kicks, reminders, birth-aware countdown, scan card');
 
 const quickState = {
   role: null,
@@ -17,7 +8,7 @@ const quickState = {
   currentMonth: '',
   lastContractionStartMs: null,
   timerIntervalId: null,
-  onDataChanged: null,   // set by app.js — called after quick-save so app can re-render
+  onDataChanged: null,
   reminderInitialised: false
 };
 
@@ -25,7 +16,6 @@ function quickSetRole(role) { quickState.role = role; }
 function quickSetOnDataChanged(fn) { quickState.onDataChanged = fn; }
 
 function quickLatestPregnancyOrPostpartumMonth(records) {
-  // Use the most recent record's month; fallback to pregnancy_month_9
   if (!records || !records.length) return 'pregnancy_month_9';
   const sorted = [...records].sort((a, b) => {
     if (a.date !== b.date) return b.date.localeCompare(a.date);
@@ -60,8 +50,6 @@ function initContractionTimer() {
   const container = document.getElementById('quickActions');
   if (!container) return;
 
-  // Build the contraction card once; it lives inside #quickActions
-  // alongside the quick-kicks card (added separately).
   let card = document.getElementById('contractionCard');
   if (!card) {
     card = document.createElement('div');
@@ -101,15 +89,12 @@ function initContractionTimer() {
     const hourAgo = now - 60 * 60 * 1000;
     const today = todayISO();
 
-    // Only count today's contractions whose start_time today is in last hour
-    // (or all today's if start_time is not exact — best-effort)
     const todayContractions = recs.filter(r => r.type === 'contraction' && r.date === today);
     if (!todayContractions.length) {
       statsEl.textContent = '';
       return;
     }
 
-    // Estimate which are in last hour by parsing start_time as today's local time
     const inLastHour = todayContractions.filter(r => {
       const st = r.data && r.data.start_time;
       if (!st) return false;
@@ -181,7 +166,6 @@ function initContractionTimer() {
     const startedAt = new Date(startMs);
     const startHHMM = `${String(startedAt.getHours()).padStart(2,'0')}:${String(startedAt.getMinutes()).padStart(2,'0')}`;
 
-    // Compute interval since last saved contraction today (if any)
     const today = todayISO();
     const recs = quickState.allRecords || [];
     const prevToday = recs
@@ -247,13 +231,12 @@ function initQuickAddKicks() {
   const container = document.getElementById('quickActions');
   if (!container) return;
 
-  // Remove existing card so we can re-evaluate visibility
   const existing = document.getElementById('quickKicksCard');
   if (existing) existing.remove();
 
   const yesterday = yesterdayISO();
   const has = quickHasRecordOnDate(quickState.allRecords || [], 'fetal_movement', yesterday);
-  if (has) return; // already logged — hide
+  if (has) return;
 
   const card = document.createElement('div');
   card.id = 'quickKicksCard';
@@ -287,7 +270,6 @@ function initQuickAddKicks() {
       </form>
     </div>
   `;
-  // Insert before contraction card so kicks show first
   const contraction = document.getElementById('contractionCard');
   if (contraction && contraction.parentElement === container) {
     container.insertBefore(card, contraction);
@@ -327,7 +309,6 @@ function initQuickAddKicks() {
     try {
       await quickAppendRecord(record);
       msg.textContent = 'Saved.';
-      // Card removal happens on re-render via initQuickAddKicks
     } catch (err) {
       console.error(err);
       msg.textContent = 'Error: ' + err.message;
@@ -373,18 +354,14 @@ function initReminderBanner(records) {
       const inp = qk.querySelector('#qkCount');
       if (inp) inp.focus();
     } else {
-      // Fallback: open add-record form and preset
       const form = document.getElementById('recordForm');
-      if (form) {
-        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      if (form) form.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
   banner.querySelector('#rbCloseBtn').addEventListener('click', () => {
     banner.style.display = 'none';
   });
 
-  // Optional browser notification once per day at 8 PM local
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       maybeFireDailyNotification(yesterday);
@@ -395,9 +372,9 @@ function initReminderBanner(records) {
 function maybeFireDailyNotification(yesterdayIso) {
   const today = todayISO();
   const last = localStorage.getItem('bt_last_notify_date');
-  if (last === today) return; // already notified today
+  if (last === today) return;
   const now = new Date();
-  if (now.getHours() < 20) return; // only after 8 PM local
+  if (now.getHours() < 20) return;
 
   try {
     new Notification('Baby Tracker', {
@@ -409,65 +386,54 @@ function maybeFireDailyNotification(yesterdayIso) {
 }
 
 /* ============================================================
-   4) Delivery countdown
+   4) Delivery countdown banner — now uses computeBirthInfo()
    ============================================================ */
-
-function computeDeliveryCountdown(records) {
-  const today = new Date(); today.setHours(0,0,0,0);
-  const candidates = [];
-
-  (records || []).forEach(r => {
-    if (r.type !== 'milestone') return;
-    const text = [
-      r.note || '',
-      (r.data && r.data.category) || '',
-      (r.data && r.data.description) || ''
-    ].join(' ').toLowerCase();
-
-    const looksLikeDue = /delivery|due date|\bedd\b|expected/.test(text);
-    if (!looksLikeDue) return;
-    if (!r.date) return;
-
-    const m = String(r.date).match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (!m) return;
-    const target = new Date(+m[1], +m[2] - 1, +m[3]);
-    target.setHours(0,0,0,0);
-    if (target < today) return; // only future
-
-    candidates.push({ record: r, target });
-  });
-
-  if (!candidates.length) return null;
-  candidates.sort((a, b) => a.target - b.target);
-  const nearest = candidates[0];
-  const days = Math.round((nearest.target - today) / 86400000);
-  return {
-    days,
-    dateIso: nearest.record.date,
-    label: (nearest.record.data && nearest.record.data.category) || 'Expected Delivery Date'
-  };
-}
 
 function renderDeliveryCountdown(records, container) {
   if (!container) return;
-  const info = computeDeliveryCountdown(records);
 
-  // Remove old banner
   const old = container.querySelector('.delivery-banner');
   if (old) old.remove();
-  if (!info) return;
+
+  // Prefer the shared helper from records.js
+  let info = null;
+  if (typeof computeBirthInfo === 'function') {
+    info = computeBirthInfo(records);
+  }
+
+  if (!info || info.state === 'none') return;
 
   const banner = document.createElement('div');
   banner.className = 'delivery-banner';
-  const daysTxt = info.days === 0 ? 'Today!' : info.days === 1 ? '1 day to go' : `${info.days} days to go`;
-  banner.innerHTML = `
-    <span class="db-icon">👶</span>
-    <div class="db-text">
-      <div class="db-days">${escapeHtml(daysTxt)}</div>
-      <div class="db-sub">${escapeHtml(info.label)} · ${escapeHtml(formatDate(info.dateIso))}</div>
-    </div>
-  `;
-  // Insert at the top of the dashboard card
+
+  if (info.state === 'delivered') {
+    const ageTxt = info.ageDays === 0
+      ? 'Born today 🎉'
+      : info.ageDays === 1
+        ? '1 day old'
+        : `${info.ageDays} days old`;
+    banner.innerHTML = `
+      <span class="db-icon">👶</span>
+      <div class="db-text">
+        <div class="db-days">${escapeHtml(ageTxt)}</div>
+        <div class="db-sub">${escapeHtml(info.label)} · ${escapeHtml(formatDate(info.dateIso))}</div>
+      </div>
+    `;
+  } else {
+    const daysTxt = info.days === 0
+      ? 'Today!'
+      : info.days === 1
+        ? '1 day to go'
+        : `${info.days} days to go`;
+    banner.innerHTML = `
+      <span class="db-icon">👶</span>
+      <div class="db-text">
+        <div class="db-days">${escapeHtml(daysTxt)}</div>
+        <div class="db-sub">${escapeHtml(info.label)} · ${escapeHtml(formatDate(info.dateIso))}</div>
+      </div>
+    `;
+  }
+
   container.insertBefore(banner, container.firstChild);
 }
 
@@ -537,7 +503,7 @@ function renderLatestScanCard(records) {
 }
 
 /* ============================================================
-   Master refresh — call after every record load/save
+   Master refresh
    ============================================================ */
 
 function renderQuickActions(records, container) {

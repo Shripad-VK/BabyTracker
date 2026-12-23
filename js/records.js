@@ -1,5 +1,5 @@
-// js/records.js — v10 (fix: do not revoke shared image cache on carousel filter change)
-console.log('[records.js] v10 loaded — Mom Weight, clickable record photos, persistent image cache');
+// js/records.js — v11 (Birth Details type + Baby's Birth Date dashboard card)
+console.log('[records.js] v11 loaded — Birth Details type + Baby Birth Date card');
 
 const RECORD_TYPES = {
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -28,6 +28,8 @@ const RECORD_TYPES = {
   ]},
   ultrasound: { label: 'Ultrasound / Scan', fields: [] },
   bump_photo: { label: 'Bump Photo', fields: [] },
+
+  // Postpartum
   feeding: { label: 'Feeding', fields: [
     { name: 'method', label: 'Method (breast/bottle/solid)', type: 'text' },
     { name: 'amount_ml', label: 'Amount (ml)', type: 'number' },
@@ -63,6 +65,21 @@ const RECORD_TYPES = {
   milestone: { label: 'Milestone', fields: [
     { name: 'category', label: 'Category', type: 'text' },
     { name: 'description', label: 'Description', type: 'text' }
+  ]},
+  birth_details: { label: 'Birth Details', fields: [
+    { name: 'baby_name', label: 'Baby Name', type: 'text' },
+    { name: 'birth_date', label: 'Birth Date', type: 'date' },
+    { name: 'birth_time', label: 'Birth Time', type: 'time' },
+    { name: 'weight_kg', label: 'Birth Weight (kg)', type: 'number', step: '0.01' },
+    { name: 'height_cm', label: 'Birth Length (cm)', type: 'number', step: '0.1' },
+    { name: 'head_cm', label: 'Head Circumference (cm)', type: 'number', step: '0.1' },
+    { name: 'blood_group', label: 'Blood Group', type: 'text' },
+    { name: 'delivery_type', label: 'Delivery Type (Normal / C-section)', type: 'text' },
+    { name: 'hospital', label: 'Hospital', type: 'text' },
+    { name: 'doctor', label: 'Doctor', type: 'text' },
+    { name: 'apgar_1min', label: 'APGAR 1 min', type: 'number' },
+    { name: 'apgar_5min', label: 'APGAR 5 min', type: 'number' },
+    { name: 'notes', label: 'Notes', type: 'text' }
   ]}
 };
 
@@ -262,6 +279,7 @@ function formatFieldValue(typeKey, fieldName, value) {
   const def = RECORD_TYPES[typeKey];
   const f = def ? def.fields.find(x => x.name === fieldName) : null;
   if (f && f.type === 'time') return formatTime(value);
+  if (f && f.type === 'date') return formatDate(value);
   return value;
 }
 
@@ -291,7 +309,8 @@ const TYPE_META = {
   growth:         { icon: '📏', title: 'Growth Check' },
   vaccine:        { icon: '💉', title: 'Vaccine' },
   medication:     { icon: '💊', title: 'Medication' },
-  milestone:      { icon: '🎉', title: 'Milestone' }
+  milestone:      { icon: '🎉', title: 'Milestone' },
+  birth_details:  { icon: '👶', title: 'Birth Details' }
 };
 
 function humanTypeMeta(typeKey) {
@@ -410,6 +429,25 @@ function buildHumanSummary(r) {
       if (d.description) parts.push(d.description);
       return { summary: parts.join(' — ') || 'Milestone', details: '' };
     }
+    case 'birth_details': {
+      const name = d.baby_name || 'Baby';
+      const measures = [];
+      if (d.weight_kg) measures.push(`${d.weight_kg} kg`);
+      if (d.height_cm) measures.push(`${d.height_cm} cm`);
+      if (d.blood_group) measures.push(d.blood_group);
+      const summaryLine = measures.length ? `${name} · ${measures.join(' · ')}` : name;
+
+      const subParts = [];
+      if (d.birth_date) subParts.push(`Born ${formatDate(d.birth_date)}`);
+      if (d.birth_time) subParts.push(formatTime(d.birth_time));
+      if (d.delivery_type) subParts.push(d.delivery_type);
+      if (d.apgar_1min || d.apgar_5min) {
+        subParts.push(`Apgar ${d.apgar_1min || '?'}/${d.apgar_5min || '?'}`);
+      }
+      if (d.hospital) subParts.push(d.hospital);
+      if (d.doctor) subParts.push(`Dr. ${d.doctor}`);
+      return { summary: summaryLine, details: subParts.join(' · ') };
+    }
     default: {
       const parts = Object.entries(d)
         .filter(([k, v]) => v != null && v !== '' && k !== 'image_file_id' && k !== 'image_name')
@@ -488,7 +526,7 @@ function buildRecordItemHtml(r) {
    Clickable record images → full-screen lightbox
    ============================================================ */
 
-const recordImageCache = new Map(); // fileId -> blobUrl (kept for whole session)
+const recordImageCache = new Map();
 
 async function getRecordImageUrl(fileId) {
   if (recordImageCache.has(fileId)) return recordImageCache.get(fileId);
@@ -645,6 +683,73 @@ function renderRecords(records, container) {
 }
 
 /* ============================================================
+   Birth info (Expected Delivery Date → actual Birth Date)
+   ============================================================ */
+
+function computeBirthInfo(records) {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+
+  // 1) If any birth_details record exists → we have a delivered baby
+  const births = (records || [])
+    .filter(r => r.type === 'birth_details')
+    .sort((a, b) => {
+      const da = (a.data && a.data.birth_date) || a.date || '';
+      const db = (b.data && b.data.birth_date) || b.date || '';
+      if (da !== db) return db.localeCompare(da);
+      return (b.created_at || '').localeCompare(a.created_at || '');
+    });
+
+  if (births.length) {
+    const b = births[0];
+    const birthDateIso = (b.data && b.data.birth_date) || b.date || '';
+    const d = new Date(birthDateIso + 'T00:00:00');
+    const ageDays = isNaN(d.getTime()) ? null : Math.max(0, Math.round((today - d) / 86400000));
+    return {
+      state: 'delivered',
+      dateIso: birthDateIso,
+      birthRecord: b,
+      ageDays,
+      label: 'Date of Birth'
+    };
+  }
+
+  // 2) Otherwise look for nearest future milestone mentioning delivery / due / EDD / expected
+  const candidates = [];
+  (records || []).forEach(r => {
+    if (r.type !== 'milestone') return;
+    const text = [
+      r.note || '',
+      (r.data && r.data.category) || '',
+      (r.data && r.data.description) || ''
+    ].join(' ').toLowerCase();
+    const looksLikeDue = /delivery|due date|\bedd\b|expected/.test(text);
+    if (!looksLikeDue) return;
+    if (!r.date) return;
+    const m = String(r.date).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return;
+    const target = new Date(+m[1], +m[2] - 1, +m[3]);
+    target.setHours(0, 0, 0, 0);
+    if (target < today) return;
+    candidates.push({ record: r, target });
+  });
+
+  if (candidates.length) {
+    candidates.sort((a, b) => a.target - b.target);
+    const nearest = candidates[0];
+    const days = Math.round((nearest.target - today) / 86400000);
+    return {
+      state: 'expected',
+      dateIso: nearest.record.date,
+      days,
+      label: (nearest.record.data && nearest.record.data.category) || 'Expected Delivery Date',
+      record: nearest.record
+    };
+  }
+
+  return { state: 'none' };
+}
+
+/* ============================================================
    Dashboard Computation
    ============================================================ */
 
@@ -658,7 +763,8 @@ function computeDashboard(records) {
     fetalYesterday: 0,
     contractionToday: 0,
     lastUpdated: null,
-    typeCounts: {}
+    typeCounts: {},
+    birthInfo: computeBirthInfo(records)
   };
 
   const yesterday = yesterdayISO();
@@ -725,6 +831,53 @@ function monthLabel(monthKey) {
   return monthKey;
 }
 
+/**
+ * Build the value/sub strings for the Baby's Birth Date dashboard card.
+ */
+function buildBirthCardText(birthInfo) {
+  if (!birthInfo || birthInfo.state === 'none') {
+    return { label: "Baby's Birth Date", value: '—', sub: 'No delivery date set' };
+  }
+
+  if (birthInfo.state === 'delivered') {
+    const b = birthInfo.birthRecord;
+    const d = b.data || {};
+    const dateStr = formatDate(birthInfo.dateIso);
+    const timeStr = d.birth_time ? formatTime(d.birth_time) : '';
+    const weightStr = d.weight_kg ? `${d.weight_kg} kg` : '';
+
+    const parts = [dateStr];
+    if (timeStr) parts.push(timeStr);
+    if (weightStr) parts.push(weightStr);
+
+    let sub = '';
+    if (birthInfo.ageDays === 0) sub = 'Born today 🎉';
+    else if (birthInfo.ageDays === 1) sub = '1 day old';
+    else if (birthInfo.ageDays > 1) sub = `${birthInfo.ageDays} days old`;
+    else sub = 'Date of Birth';
+
+    return {
+      label: "Baby's Birth Date",
+      value: parts.join(' · '),
+      sub
+    };
+  }
+
+  // expected
+  const dateStr = formatDate(birthInfo.dateIso);
+  const daysTxt = birthInfo.days === 0
+    ? 'Today!'
+    : birthInfo.days === 1
+      ? 'in 1 day'
+      : `in ${birthInfo.days} days`;
+
+  return {
+    label: 'Expected Delivery',
+    value: dateStr,
+    sub: daysTxt
+  };
+}
+
 function renderDashboard(records, container) {
   const s = computeDashboard(records);
 
@@ -740,12 +893,7 @@ function renderDashboard(records, container) {
     : '—';
   const bpSub = s.latestBP ? formatDate(s.latestBP.date) : 'No records yet';
 
-  const lastUpdatedVal = s.lastUpdated
-    ? formatDateTime(s.lastUpdated.created_at)
-    : '—';
-  const lastUpdatedSub = s.lastUpdated
-    ? `by ${escapeHtml(s.lastUpdated.by || '')}`
-    : 'No records yet';
+  const birthCard = buildBirthCardText(s.birthInfo);
 
   const topTypes = Object.entries(s.typeCounts)
     .sort((a, b) => b[1] - a[1])
@@ -783,9 +931,9 @@ function renderDashboard(records, container) {
         <div class="dash-sub">${formatDate(yesterdayISO())}</div>
       </div>
       <div class="dash-stat">
-        <div class="dash-label">Last Updated</div>
-        <div class="dash-value dash-value-sm">${lastUpdatedVal}</div>
-        <div class="dash-sub">${lastUpdatedSub}</div>
+        <div class="dash-label">${escapeHtml(birthCard.label)}</div>
+        <div class="dash-value dash-value-sm">${escapeHtml(birthCard.value)}</div>
+        <div class="dash-sub">${escapeHtml(birthCard.sub)}</div>
       </div>
     </div>
     <div class="dash-breakdown">
@@ -830,6 +978,7 @@ function buildCarouselCaption(r) {
   if (!text) text = pick(data.category);
   if (!text) text = pick(data.doctor);
   if (!text) text = pick(data.name);
+  if (!text && r.type === 'birth_details') text = pick(data.baby_name);
   if (!text) {
     const def = RECORD_TYPES[r.type];
     text = def ? def.label : (r.type || '');
@@ -962,7 +1111,7 @@ function closeLightbox() {
 }
 
 /* ============================================================
-   Carousel render — fixed: never revoke shared image cache
+   Carousel render — never revoke shared image cache
    ============================================================ */
 
 async function renderCarousel(records, container, filterType) {
@@ -1011,7 +1160,6 @@ async function renderCarousel(records, container, filterType) {
   const results = await Promise.all(
     recs.map(async r => {
       try {
-        // Uses shared recordImageCache — never revoked
         const url = await getRecordImageUrl(r.data.image_file_id);
         return { record: r, blobUrl: url };
       } catch (err) {
