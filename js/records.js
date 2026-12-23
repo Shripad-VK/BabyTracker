@@ -1,5 +1,5 @@
-// js/records.js — v8 (Mom Weight, clickable record images)
-console.log('[records.js] v8 loaded — Mom Weight + clickable record photos');
+// js/records.js — v10 (fix: do not revoke shared image cache on carousel filter change)
+console.log('[records.js] v10 loaded — Mom Weight, clickable record photos, persistent image cache');
 
 const RECORD_TYPES = {
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -278,7 +278,7 @@ function escapeHtml(s) {
 const TYPE_META = {
   fetal_movement: { icon: '🦶', title: 'Kick Count' },
   contraction:    { icon: '⏱️', title: 'Contraction' },
-  weight:         { icon: '⚖️', title: 'Mom Weight' },     // ← changed
+  weight:         { icon: '⚖️', title: 'Mom Weight' },
   blood_pressure: { icon: '❤️', title: 'Blood Pressure' },
   symptom:        { icon: '🩹', title: 'Symptom' },
   checkup:        { icon: '🩺', title: 'Prenatal Checkup' },
@@ -488,7 +488,7 @@ function buildRecordItemHtml(r) {
    Clickable record images → full-screen lightbox
    ============================================================ */
 
-const recordImageCache = new Map(); // fileId -> blobUrl
+const recordImageCache = new Map(); // fileId -> blobUrl (kept for whole session)
 
 async function getRecordImageUrl(fileId) {
   if (recordImageCache.has(fileId)) return recordImageCache.get(fileId);
@@ -804,7 +804,6 @@ const carouselState = {
   slides: [],
   index: 0,
   timer: null,
-  blobUrls: [],
   autoplayMs: 4500,
   loadToken: 0,
   filterType: 'all'
@@ -836,11 +835,6 @@ function buildCarouselCaption(r) {
     text = def ? def.label : (r.type || '');
   }
   return { text };
-}
-
-function revokeCarouselUrls() {
-  carouselState.blobUrls.forEach(u => URL.revokeObjectURL(u));
-  carouselState.blobUrls = [];
 }
 
 function stopCarouselAutoplay() {
@@ -968,7 +962,7 @@ function closeLightbox() {
 }
 
 /* ============================================================
-   Carousel render
+   Carousel render — fixed: never revoke shared image cache
    ============================================================ */
 
 async function renderCarousel(records, container, filterType) {
@@ -981,7 +975,6 @@ async function renderCarousel(records, container, filterType) {
   const recs = collectImageRecords(records, carouselState.filterType);
 
   stopCarouselAutoplay();
-  revokeCarouselUrls();
 
   if (!recs.length) {
     carouselState.records = [];
@@ -1018,8 +1011,8 @@ async function renderCarousel(records, container, filterType) {
   const results = await Promise.all(
     recs.map(async r => {
       try {
+        // Uses shared recordImageCache — never revoked
         const url = await getRecordImageUrl(r.data.image_file_id);
-        carouselState.blobUrls.push(url);
         return { record: r, blobUrl: url };
       } catch (err) {
         console.error('Carousel image failed:', r.id, err);
