@@ -1,5 +1,5 @@
-// js/records.js — v11 (Birth Details type + Baby's Birth Date dashboard card)
-console.log('[records.js] v11 loaded — Birth Details type + Baby Birth Date card');
+// js/records.js — v12 (edit/delete actions, search, date-range filter)
+console.log('[records.js] v12 loaded — edit/delete, search, date-range filter');
 
 const RECORD_TYPES = {
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -516,6 +516,9 @@ function buildRecordItemHtml(r) {
             ${escapeHtml(who.label)}
           </span>
           ${photoBtn}
+          <span class="rec-spacer"></span>
+          <button type="button" class="rec-action rec-edit" data-action="edit" data-record-id="${escapeHtml(r.id)}" aria-label="Edit record">✏️ Edit</button>
+          <button type="button" class="rec-action rec-delete" data-action="delete" data-record-id="${escapeHtml(r.id)}" aria-label="Delete record">🗑️</button>
         </div>
       </div>
     </div>
@@ -542,6 +545,10 @@ function rebuildRecordImageLookup(records) {
   (records || []).forEach(r => {
     if (r && r.id) recordImageLookup[r.id] = r;
   });
+}
+
+function findRecordById(id) {
+  return recordImageLookup[id] || null;
 }
 
 async function openRecordImageLightbox(recordId, btn) {
@@ -573,6 +580,9 @@ function attachRecordImageClickHandler(container) {
   container.dataset.imgClickBound = '1';
 
   container.addEventListener('click', (e) => {
+    // Ignore action buttons (edit/delete) — they have their own handler
+    if (e.target.closest('[data-action]')) return;
+
     const photoBtn = e.target.closest('.rec-view-photo');
     if (photoBtn) {
       e.stopPropagation();
@@ -590,31 +600,131 @@ function attachRecordImageClickHandler(container) {
 }
 
 /* ============================================================
-   Records list (paginated + type filter)
+   Edit / Delete action handler
+   ============================================================ */
+
+function attachRecordActions(container, handlers) {
+  if (!container || container.dataset.actionsBound === '1') return;
+  container.dataset.actionsBound = '1';
+
+  container.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('[data-action="edit"]');
+    if (editBtn) {
+      e.stopPropagation();
+      const rec = findRecordById(editBtn.dataset.recordId);
+      if (rec && handlers && handlers.onEdit) handlers.onEdit(rec);
+      return;
+    }
+    const delBtn = e.target.closest('[data-action="delete"]');
+    if (delBtn) {
+      e.stopPropagation();
+      const rec = findRecordById(delBtn.dataset.recordId);
+      if (rec && handlers && handlers.onDelete) handlers.onDelete(rec);
+      return;
+    }
+  });
+}
+
+/* ============================================================
+   Records list (paginated + type + date-range + search filters)
    ============================================================ */
 
 const RECORDS_PER_PAGE = 10;
 
-function filterAndSortRecords(records, filterType) {
+const recordsState = {
+  page: 1,
+  filterType: 'all',
+  rangeFilter: 'all',
+  search: ''
+};
+
+function setRecordsFilter(partial) {
+  if (partial.filterType !== undefined) recordsState.filterType = partial.filterType;
+  if (partial.rangeFilter !== undefined) recordsState.rangeFilter = partial.rangeFilter;
+  if (partial.search !== undefined) recordsState.search = partial.search;
+  recordsState.page = 1;
+}
+
+function dateRangeFilterRecord(r, rangeVal) {
+  if (!rangeVal || rangeVal === 'all') return true;
+  const days = parseInt(rangeVal, 10);
+  if (isNaN(days) || days <= 0) return true;
+  const m = String(r.date || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return false;
+  const target = new Date(+m[1], +m[2] - 1, +m[3]);
+  target.setHours(0, 0, 0, 0);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const cutoff = new Date(today);
+  cutoff.setDate(today.getDate() - (days - 1));
+  return target >= cutoff && target <= today;
+}
+
+function searchFilterRecord(r, query) {
+  if (!query) return true;
+  const q = query.toLowerCase().trim();
+  if (!q) return true;
+
+  const meta = humanTypeMeta(r.type);
+  const who = roleAvatar(r.by);
+  const human = buildHumanSummary(r);
+
+  const haystack = [
+    meta.title,
+    (RECORD_TYPES[r.type] && RECORD_TYPES[r.type].label) || '',
+    r.type || '',
+    who.label,
+    r.by || '',
+    r.note || '',
+    human.summary || '',
+    human.details || '',
+    formatDate(r.date),
+    formatDateHuman(r.date)
+  ].join(' ').toLowerCase();
+
+  return haystack.includes(q);
+}
+
+function filterAndSortRecords(records, filterType, rangeFilter, search) {
   let list = records || [];
+
   if (filterType && filterType !== 'all') {
     list = list.filter(r => r.type === filterType);
   }
+  if (rangeFilter && rangeFilter !== 'all') {
+    list = list.filter(r => dateRangeFilterRecord(r, rangeFilter));
+  }
+  if (search) {
+    list = list.filter(r => searchFilterRecord(r, search));
+  }
+
   return [...list].sort((a, b) => {
     if (a.date !== b.date) return b.date.localeCompare(a.date);
     return (b.created_at || '').localeCompare(a.created_at || '');
   });
 }
 
-const recordsState = {
-  page: 1,
-  filterType: 'all'
-};
+/**
+ * Returns the currently filtered + sorted list (for Export filtered scope).
+ */
+function getFilteredRecords(records) {
+  return filterAndSortRecords(
+    records,
+    recordsState.filterType,
+    recordsState.rangeFilter,
+    recordsState.search
+  );
+}
 
-function renderRecordsPaged(records, container, pagerContainer, onPageChange) {
+function renderRecordsPaged(records, container, pagerContainer, onPageChange, actionHandlers) {
   rebuildRecordImageLookup(records);
 
-  const filtered = filterAndSortRecords(records, recordsState.filterType);
+  const filtered = filterAndSortRecords(
+    records,
+    recordsState.filterType,
+    recordsState.rangeFilter,
+    recordsState.search
+  );
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / RECORDS_PER_PAGE));
 
@@ -622,7 +732,7 @@ function renderRecordsPaged(records, container, pagerContainer, onPageChange) {
   if (recordsState.page < 1) recordsState.page = 1;
 
   if (!total) {
-    container.innerHTML = '<p class="muted">No records match this filter.</p>';
+    container.innerHTML = '<p class="muted">No records match these filters.</p>';
     if (pagerContainer) pagerContainer.innerHTML = '';
     return;
   }
@@ -639,6 +749,7 @@ function renderRecordsPaged(records, container, pagerContainer, onPageChange) {
   });
 
   attachRecordImageClickHandler(container);
+  attachRecordActions(container, actionHandlers);
 
   if (!pagerContainer) return;
 
@@ -653,21 +764,21 @@ function renderRecordsPaged(records, container, pagerContainer, onPageChange) {
     if (recordsState.page > 1) {
       recordsState.page -= 1;
       if (onPageChange) onPageChange();
-      renderRecordsPaged(records, container, pagerContainer, onPageChange);
+      renderRecordsPaged(records, container, pagerContainer, onPageChange, actionHandlers);
     }
   });
   pagerContainer.querySelector('[data-page="next"]').addEventListener('click', () => {
     if (recordsState.page < totalPages) {
       recordsState.page += 1;
       if (onPageChange) onPageChange();
-      renderRecordsPaged(records, container, pagerContainer, onPageChange);
+      renderRecordsPaged(records, container, pagerContainer, onPageChange, actionHandlers);
     }
   });
 }
 
 function renderRecords(records, container) {
   rebuildRecordImageLookup(records);
-  const filtered = filterAndSortRecords(records, 'all');
+  const filtered = filterAndSortRecords(records, 'all', 'all', '');
   if (!filtered.length) {
     container.innerHTML = '<p class="muted">No records yet.</p>';
     return;
@@ -689,7 +800,6 @@ function renderRecords(records, container) {
 function computeBirthInfo(records) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
 
-  // 1) If any birth_details record exists → we have a delivered baby
   const births = (records || [])
     .filter(r => r.type === 'birth_details')
     .sort((a, b) => {
@@ -713,7 +823,6 @@ function computeBirthInfo(records) {
     };
   }
 
-  // 2) Otherwise look for nearest future milestone mentioning delivery / due / EDD / expected
   const candidates = [];
   (records || []).forEach(r => {
     if (r.type !== 'milestone') return;
@@ -831,9 +940,6 @@ function monthLabel(monthKey) {
   return monthKey;
 }
 
-/**
- * Build the value/sub strings for the Baby's Birth Date dashboard card.
- */
 function buildBirthCardText(birthInfo) {
   if (!birthInfo || birthInfo.state === 'none') {
     return { label: "Baby's Birth Date", value: '—', sub: 'No delivery date set' };
@@ -863,7 +969,6 @@ function buildBirthCardText(birthInfo) {
     };
   }
 
-  // expected
   const dateStr = formatDate(birthInfo.dateIso);
   const daysTxt = birthInfo.days === 0
     ? 'Today!'
@@ -1111,7 +1216,7 @@ function closeLightbox() {
 }
 
 /* ============================================================
-   Carousel render — never revoke shared image cache
+   Carousel render
    ============================================================ */
 
 async function renderCarousel(records, container, filterType) {

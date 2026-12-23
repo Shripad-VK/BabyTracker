@@ -1,4 +1,4 @@
-// js/app.js — v7
+// js/app.js — v8
 (function() {
   const role = sessionStorage.getItem('role');
   if (!role) {
@@ -40,9 +40,35 @@
     recordsList: document.getElementById('recordsList'),
     recordsPager: document.getElementById('recordsPager'),
     recordsTypeFilter: document.getElementById('recordsTypeFilter'),
+    recordsRangeFilter: document.getElementById('recordsRangeFilter'),
+    recordsSearch: document.getElementById('recordsSearch'),
     carouselTypeFilter: document.getElementById('carouselTypeFilter'),
     dashboard: document.getElementById('dashboard'),
-    carousel: document.getElementById('carousel')
+    carousel: document.getElementById('carousel'),
+
+    // Edit modal
+    editModal: document.getElementById('editModal'),
+    editForm: document.getElementById('editForm'),
+    editRecordId: document.getElementById('editRecordId'),
+    editDate: document.getElementById('editDate'),
+    editMonth: document.getElementById('editMonth'),
+    editType: document.getElementById('editType'),
+    editDynamicFields: document.getElementById('editDynamicFields'),
+    editNote: document.getElementById('editNote'),
+    editCloseBtn: document.getElementById('editCloseBtn'),
+    editCancelBtn: document.getElementById('editCancelBtn'),
+    editSaveBtn: document.getElementById('editSaveBtn'),
+    editMsg: document.getElementById('editMsg'),
+
+    // Export modal
+    exportModal: document.getElementById('exportModal'),
+    exportCloseBtn: document.getElementById('exportCloseBtn'),
+    exportCancelBtn: document.getElementById('exportCancelBtn'),
+    exportGoBtn: document.getElementById('exportGoBtn'),
+    exportScope: document.getElementById('exportScope'),
+    exportIncludeLinks: document.getElementById('exportIncludeLinks'),
+    exportPdfToo: document.getElementById('exportPdfToo'),
+    exportMsg: document.getElementById('exportMsg')
   };
 
   els.whoami.textContent = 'Logged in as ' + role;
@@ -51,7 +77,10 @@
   buildTypeOptions(els.recType);
   buildDynamicFields(els.recType.value, els.dynamicFields);
 
-  // Wire quick features
+  // Also prefill edit modal's month + type options once
+  buildMonthOptions(els.editMonth);
+  buildTypeOptions(els.editType);
+
   if (window.quickFeatures) {
     window.quickFeatures.setRole(role);
     window.quickFeatures.initQuickOnce();
@@ -109,7 +138,11 @@
   });
 
   els.exportBtn.addEventListener('click', () => {
-    exportToExcel(allRecords);
+    if (!allRecords.length) {
+      alert('No records to export.');
+      return;
+    }
+    openExportModal();
   });
 
   /* ============================================================
@@ -227,17 +260,217 @@
   });
 
   /* ============================================================
-     Filter dropdowns
+     Filter controls
      ============================================================ */
 
   els.recordsTypeFilter.addEventListener('change', () => {
-    recordsState.filterType = els.recordsTypeFilter.value;
-    recordsState.page = 1;
-    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager);
+    setRecordsFilter({ filterType: els.recordsTypeFilter.value });
+    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers());
+  });
+
+  els.recordsRangeFilter.addEventListener('change', () => {
+    setRecordsFilter({ rangeFilter: els.recordsRangeFilter.value });
+    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers());
+  });
+
+  let searchDebounceTimer = null;
+  els.recordsSearch.addEventListener('input', () => {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(() => {
+      setRecordsFilter({ search: els.recordsSearch.value });
+      renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers());
+    }, 180);
   });
 
   els.carouselTypeFilter.addEventListener('change', () => {
     renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
+  });
+
+  /* ============================================================
+     Edit / Delete flows
+     ============================================================ */
+
+  function buildActionHandlers() {
+    return {
+      onEdit: (rec) => openEditModal(rec),
+      onDelete: (rec) => handleDeleteRecord(rec)
+    };
+  }
+
+  function openEditModal(rec) {
+    els.editRecordId.value = rec.id;
+    els.editDate.value = rec.date || todayISO();
+    els.editMonth.value = rec.month || '';
+    if (!els.editMonth.value) {
+      els.editMonth.value = els.editMonth.options[0] ? els.editMonth.options[0].value : '';
+    }
+    els.editType.value = rec.type || '';
+    els.editNote.value = rec.note || '';
+    els.editMsg.textContent = '';
+    els.editMsg.classList.remove('error');
+
+    buildDynamicFields(rec.type, els.editDynamicFields);
+
+    // Prefill values from rec.data
+    els.editDynamicFields.querySelectorAll('input[data-field-name]').forEach(inp => {
+      const key = inp.dataset.fieldName;
+      const v = rec.data && rec.data[key] != null ? String(rec.data[key]) : '';
+      inp.value = v;
+    });
+
+    els.editModal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeEditModal() {
+    els.editModal.style.display = 'none';
+    document.body.style.overflow = '';
+  }
+
+  els.editCloseBtn.addEventListener('click', closeEditModal);
+  els.editCancelBtn.addEventListener('click', closeEditModal);
+  els.editModal.addEventListener('click', (e) => {
+    if (e.target === els.editModal) closeEditModal();
+  });
+
+  els.editForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = els.editRecordId.value;
+    if (!id) return;
+
+    els.editSaveBtn.disabled = true;
+    els.editMsg.textContent = '';
+    els.editMsg.classList.remove('error');
+
+    try {
+      const updatedData = collectDynamicFields(els.editDynamicFields);
+
+      // Preserve existing image fields unless user explicitly cleared them
+      const existing = allRecords.find(r => r.id === id);
+      if (existing && existing.data) {
+        if (existing.data.image_file_id && updatedData.image_file_id === undefined) {
+          updatedData.image_file_id = existing.data.image_file_id;
+          updatedData.image_name = existing.data.image_name;
+        }
+      }
+
+      const updatedRecord = {
+        ...(existing || {}),
+        id,
+        date: els.editDate.value,
+        month: els.editMonth.value,
+        type: els.editType.value || (existing && existing.type) || '',
+        data: updatedData,
+        note: els.editNote.value.trim(),
+        by: (existing && existing.by) || role,
+        created_at: (existing && existing.created_at) || new Date().toISOString()
+      };
+
+      const current = await readData();
+      current.records = current.records || [];
+      const idx = current.records.findIndex(r => r.id === id);
+      if (idx === -1) {
+        throw new Error('Record not found in Drive — try Refresh first.');
+      }
+      current.records[idx] = updatedRecord;
+      await writeData(current);
+
+      allRecords = current.records;
+      refreshAllUi();
+      closeEditModal();
+    } catch (err) {
+      console.error(err);
+      els.editMsg.textContent = 'Error: ' + err.message;
+      els.editMsg.classList.add('error');
+    } finally {
+      els.editSaveBtn.disabled = false;
+    }
+  });
+
+  async function handleDeleteRecord(rec) {
+    if (!isAuthorized()) {
+      alert('Connect Google Drive first.');
+      return;
+    }
+    const meta = humanTypeMeta(rec.type);
+    const summary = buildHumanSummary(rec).summary || meta.title;
+    const ok = confirm(`Delete this record?\n\n${meta.title} — ${formatDate(rec.date)}\n${summary}\n\nThis cannot be undone.`);
+    if (!ok) return;
+
+    try {
+      const current = await readData();
+      current.records = current.records || [];
+      const before = current.records.length;
+      current.records = current.records.filter(r => r.id !== rec.id);
+      if (current.records.length === before) {
+        alert('Record not found in Drive — try Refresh first.');
+        return;
+      }
+      await writeData(current);
+
+      allRecords = current.records;
+      refreshAllUi();
+    } catch (err) {
+      console.error(err);
+      alert('Delete failed: ' + err.message);
+    }
+  }
+
+  /* ============================================================
+     Export Options modal
+     ============================================================ */
+
+  function openExportModal() {
+    els.exportMsg.textContent = '';
+    els.exportMsg.classList.remove('error');
+    els.exportModal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeExportModal() {
+    els.exportModal.style.display = 'none';
+    document.body.style.overflow = '';
+  }
+
+  els.exportCloseBtn.addEventListener('click', closeExportModal);
+  els.exportCancelBtn.addEventListener('click', closeExportModal);
+  els.exportModal.addEventListener('click', (e) => {
+    if (e.target === els.exportModal) closeExportModal();
+  });
+
+  els.exportGoBtn.addEventListener('click', () => {
+    els.exportMsg.textContent = '';
+    els.exportMsg.classList.remove('error');
+
+    try {
+      const scope = els.exportScope.value;
+      const includeLinks = els.exportIncludeLinks.checked;
+      const pdfToo = els.exportPdfToo.checked;
+
+      let recordsToExport;
+      if (scope === 'filtered') {
+        recordsToExport = getFilteredRecords(allRecords);
+        if (!recordsToExport.length) {
+          els.exportMsg.textContent = 'No records match the current filter.';
+          els.exportMsg.classList.add('error');
+          return;
+        }
+      } else {
+        recordsToExport = allRecords;
+      }
+
+      exportToExcel(recordsToExport, { includeLinks });
+
+      if (pdfToo) {
+        printPdfSummary(allRecords);
+      }
+
+      closeExportModal();
+    } catch (err) {
+      console.error(err);
+      els.exportMsg.textContent = 'Export error: ' + err.message;
+      els.exportMsg.classList.add('error');
+    }
   });
 
   /* ============================================================
@@ -252,8 +485,18 @@
 
     renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
 
-    recordsState.filterType = els.recordsTypeFilter.value || 'all';
-    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager);
+    // Keep the Records filter controls in sync with current state
+    if (els.recordsTypeFilter.value !== recordsState.filterType) {
+      els.recordsTypeFilter.value = recordsState.filterType;
+    }
+    if (els.recordsRangeFilter.value !== recordsState.rangeFilter) {
+      els.recordsRangeFilter.value = recordsState.rangeFilter;
+    }
+    if (els.recordsSearch.value !== recordsState.search) {
+      els.recordsSearch.value = recordsState.search;
+    }
+
+    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers());
 
     if (window.quickFeatures) {
       window.quickFeatures.renderAllQuickFeatures(allRecords, els.dashboard);
@@ -277,7 +520,7 @@
   }
 
   /* ============================================================
-     Save record
+     Save new record
      ============================================================ */
 
   els.form.addEventListener('submit', async (e) => {
