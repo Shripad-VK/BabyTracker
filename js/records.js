@@ -1,5 +1,5 @@
-// js/records.js — v13 (zoom + pan in lightbox)
-console.log('[records.js] v13 loaded — lightbox zoom/pan controls');
+// js/records.js — v14 (Doctor Appointment type + Upcoming Appointment dashboard card)
+console.log('[records.js] v14 loaded — Doctor Appointment type + Upcoming Appointment card');
 
 const RECORD_TYPES = {
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -80,6 +80,15 @@ const RECORD_TYPES = {
     { name: 'apgar_1min', label: 'APGAR 1 min', type: 'number' },
     { name: 'apgar_5min', label: 'APGAR 5 min', type: 'number' },
     { name: 'notes', label: 'Notes', type: 'text' }
+  ]},
+  appointment: { label: 'Doctor Appointment', fields: [
+    { name: 'patient', label: 'Patient (Mother / Baby / Both)', type: 'text' },
+    { name: 'doctor', label: 'Doctor Name', type: 'text' },
+    { name: 'specialty', label: 'Specialty (Gynaecologist / Paediatrician etc.)', type: 'text' },
+    { name: 'hospital', label: 'Hospital / Clinic', type: 'text' },
+    { name: 'purpose', label: 'Purpose (Scan / Checkup / Vaccine etc.)', type: 'text' },
+    { name: 'appointment_time', label: 'Appointment Time', type: 'time' },
+    { name: 'notes', label: 'Notes / Questions to ask', type: 'text' }
   ]}
 };
 
@@ -123,6 +132,24 @@ function formatDateHuman(isoDate) {
   if (diffDays === 0) return `Today · ${short}`;
   if (diffDays === 1) return `Yesterday · ${short}`;
   if (diffDays === 2) return `2 days ago · ${short}`;
+  if (diffDays >= 3 && diffDays <= 6) return `${days[target.getDay()]} · ${short}`;
+  return short;
+}
+
+function formatDateHumanFuture(isoDate) {
+  if (!isoDate) return '';
+  const m = String(isoDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(isoDate);
+  const y = +m[1], mo = +m[2], d = +m[3];
+  const target = new Date(y, mo - 1, d);
+  const today = new Date(); today.setHours(0,0,0,0);
+  const diffDays = Math.round((target - today) / 86400000);
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const short = `${d} ${months[mo-1]} ${y}`;
+  if (diffDays === 0) return `Today · ${short}`;
+  if (diffDays === 1) return `Tomorrow · ${short}`;
+  if (diffDays === 2) return `In 2 days · ${short}`;
   if (diffDays >= 3 && diffDays <= 6) return `${days[target.getDay()]} · ${short}`;
   return short;
 }
@@ -310,7 +337,8 @@ const TYPE_META = {
   vaccine:        { icon: '💉', title: 'Vaccine' },
   medication:     { icon: '💊', title: 'Medication' },
   milestone:      { icon: '🎉', title: 'Milestone' },
-  birth_details:  { icon: '👶', title: 'Birth Details' }
+  birth_details:  { icon: '👶', title: 'Birth Details' },
+  appointment:    { icon: '📅', title: 'Doctor Appointment' }
 };
 
 function humanTypeMeta(typeKey) {
@@ -448,6 +476,25 @@ function buildHumanSummary(r) {
       if (d.doctor) subParts.push(`Dr. ${d.doctor}`);
       return { summary: summaryLine, details: subParts.join(' · ') };
     }
+    case 'appointment': {
+      const purpose = (d.purpose || '').trim();
+      const doctor = (d.doctor || '').trim();
+      const specialty = (d.specialty || '').trim();
+      let summaryLine = '';
+      if (purpose && doctor) summaryLine = `${purpose} — Dr. ${doctor}`;
+      else if (purpose) summaryLine = purpose;
+      else if (doctor) summaryLine = `Appointment with Dr. ${doctor}`;
+      else summaryLine = 'Doctor appointment';
+
+      const subParts = [];
+      if (d.patient) subParts.push(`For ${d.patient}`);
+      if (specialty && !purpose.toLowerCase().includes(specialty.toLowerCase())) {
+        subParts.push(specialty);
+      }
+      if (d.hospital) subParts.push(d.hospital);
+      if (d.appointment_time) subParts.push(formatTime(d.appointment_time));
+      return { summary: summaryLine, details: subParts.join(' · ') };
+    }
     default: {
       const parts = Object.entries(d)
         .filter(([k, v]) => v != null && v !== '' && k !== 'image_file_id' && k !== 'image_name')
@@ -499,13 +546,15 @@ function buildRecordItemHtml(r) {
     ? `<button type="button" class="rec-view-photo" data-record-id="${escapeHtml(r.id)}" aria-label="View attached photo">📎 View Photo</button>`
     : '';
 
+  const dateHuman = r.type === 'appointment' ? formatDateHumanFuture(r.date) : formatDateHuman(r.date);
+
   return `
     <div class="rec-row" data-record-id="${escapeHtml(r.id)}" ${hasImage ? 'data-has-image="1"' : ''}>
       <div class="rec-icon" aria-hidden="true">${meta.icon}</div>
       <div class="rec-main">
         <div class="rec-head">
           <span class="rec-title">${escapeHtml(meta.title)}</span>
-          <span class="rec-date">${escapeHtml(formatDateHuman(r.date))}</span>
+          <span class="rec-date">${escapeHtml(dateHuman)}</span>
         </div>
         <div class="rec-summary">${escapeHtml(summaryLine)}</div>
         ${detailPieces.length ? `<div class="rec-details">${detailPieces.map(escapeHtml).join(' · ')}</div>` : ''}
@@ -855,6 +904,86 @@ function computeBirthInfo(records) {
 }
 
 /* ============================================================
+   Upcoming doctor appointment
+   ============================================================ */
+
+function parseAppointmentDateTime(r) {
+  const iso = r && r.date;
+  if (!iso) return null;
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  const t = (r.data && r.data.appointment_time) || '';
+  const tm = String(t).match(/^(\d{1,2}):(\d{2})/);
+  const hh = tm ? parseInt(tm[1], 10) : 0;
+  const mm = tm ? parseInt(tm[2], 10) : 0;
+  const d = new Date(+m[1], +m[2] - 1, +m[3], hh, mm, 0, 0);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function computeUpcomingAppointment(records) {
+  const now = new Date();
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+
+  const list = [];
+  (records || []).forEach(r => {
+    if (r.type !== 'appointment') return;
+    const dt = parseAppointmentDateTime(r);
+    if (!dt) return;
+    // Include today's appointments even if the time already passed (still useful for "today")
+    if (dt < today) return;
+    list.push({ record: r, dt });
+  });
+
+  if (!list.length) return null;
+  list.sort((a, b) => a.dt - b.dt);
+  const nearest = list[0];
+  const daysUntil = Math.round((new Date(nearest.dt.getFullYear(), nearest.dt.getMonth(), nearest.dt.getDate()) - today) / 86400000);
+
+  return {
+    record: nearest.record,
+    dateIso: nearest.record.date,
+    timeStr: (nearest.record.data && nearest.record.data.appointment_time) || '',
+    daysUntil
+  };
+}
+
+function buildUpcomingAppointmentCard(appt) {
+  if (!appt) {
+    return { label: 'Upcoming Appointment', value: '—', sub: 'No upcoming appointment' };
+  }
+  const r = appt.record;
+  const d = r.data || {};
+  const dateStr = formatDate(appt.dateIso);
+  const timeStr = appt.timeStr ? formatTime(appt.timeStr) : '';
+  const valueParts = [dateStr];
+  if (timeStr) valueParts.push(timeStr);
+
+  const subParts = [];
+  if (d.doctor) subParts.push(`Dr. ${d.doctor}`);
+  if (d.hospital) subParts.push(d.hospital);
+  const whenTxt = appt.daysUntil === 0
+    ? 'Today'
+    : appt.daysUntil === 1
+      ? 'Tomorrow'
+      : `in ${appt.daysUntil} days`;
+
+  const line2Parts = [];
+  if (d.patient) line2Parts.push(`For ${d.patient}`);
+  if (d.purpose) line2Parts.push(d.purpose);
+  const secondLine = line2Parts.length ? line2Parts.join(' · ') : '';
+
+  let sub = whenTxt;
+  if (subParts.length) sub = `${subParts.join(' · ')} · ${whenTxt}`;
+  if (secondLine) sub = `${sub} · ${secondLine}`;
+
+  return {
+    label: 'Upcoming Appointment',
+    value: valueParts.join(' · '),
+    sub
+  };
+}
+
+/* ============================================================
    Dashboard Computation
    ============================================================ */
 
@@ -869,7 +998,8 @@ function computeDashboard(records) {
     contractionToday: 0,
     lastUpdated: null,
     typeCounts: {},
-    birthInfo: computeBirthInfo(records)
+    birthInfo: computeBirthInfo(records),
+    upcomingAppointment: computeUpcomingAppointment(records)
   };
 
   const yesterday = yesterdayISO();
@@ -995,6 +1125,7 @@ function renderDashboard(records, container) {
   const bpSub = s.latestBP ? formatDate(s.latestBP.date) : 'No records yet';
 
   const birthCard = buildBirthCardText(s.birthInfo);
+  const apptCard = buildUpcomingAppointmentCard(s.upcomingAppointment);
 
   const topTypes = Object.entries(s.typeCounts)
     .sort((a, b) => b[1] - a[1])
@@ -1012,9 +1143,10 @@ function renderDashboard(records, container) {
         <div class="dash-label">Current Stage</div>
         <div class="dash-value dash-value-sm">${escapeHtml(s.currentMonthLabel)}</div>
       </div>
-      <div class="dash-stat">
-        <div class="dash-label">Total Records</div>
-        <div class="dash-value">${s.total}</div>
+      <div class="dash-stat dash-stat-appt">
+        <div class="dash-label">${escapeHtml(apptCard.label)}</div>
+        <div class="dash-value dash-value-sm">${escapeHtml(apptCard.value)}</div>
+        <div class="dash-sub">${escapeHtml(apptCard.sub)}</div>
       </div>
       <div class="dash-stat">
         <div class="dash-label">Latest Weight</div>
@@ -1080,6 +1212,7 @@ function buildCarouselCaption(r) {
   if (!text) text = pick(data.doctor);
   if (!text) text = pick(data.name);
   if (!text && r.type === 'birth_details') text = pick(data.baby_name);
+  if (!text && r.type === 'appointment') text = pick(data.purpose);
   if (!text) {
     const def = RECORD_TYPES[r.type];
     text = def ? def.label : (r.type || '');
@@ -1153,7 +1286,7 @@ function updateCarouselSlide(container) {
    ============================================================ */
 
 const lightboxState = {
-  zoom: 1,        // 1 = 100%, up to 3 = 300%
+  zoom: 1,
   panX: 0,
   panY: 0,
   dragging: false,
@@ -1235,13 +1368,11 @@ function ensureLightbox() {
   btnIn.addEventListener('click', (e) => { e.stopPropagation(); lightboxZoomIn(lb); });
   btnPct.addEventListener('click', (e) => { e.stopPropagation(); lightboxZoomReset(lb); });
 
-  // Click on backdrop closes
   lb.addEventListener('click', (e) => {
     if (e.target === lb) closeLightbox();
   });
   lb.querySelector('.lightbox-close').addEventListener('click', closeLightbox);
 
-  // Escape closes
   document.addEventListener('keydown', (e) => {
     if (lb.style.display !== 'flex') return;
     if (e.key === 'Escape') closeLightbox();
@@ -1250,7 +1381,6 @@ function ensureLightbox() {
     else if (e.key === '0') lightboxZoomReset(lb);
   });
 
-  // Wheel zoom over the stage
   stage.addEventListener('wheel', (e) => {
     if (lb.style.display !== 'flex') return;
     e.preventDefault();
@@ -1258,7 +1388,6 @@ function ensureLightbox() {
     else lightboxZoomOut(lb);
   }, { passive: false });
 
-  // Pointer pan when zoomed
   stage.addEventListener('pointerdown', (e) => {
     if (lightboxState.zoom <= 1.001) return;
     lightboxState.dragging = true;
@@ -1274,7 +1403,6 @@ function ensureLightbox() {
     if (!lightboxState.dragging) return;
     const dx = e.clientX - lightboxState.dragStartX;
     const dy = e.clientY - lightboxState.dragStartY;
-    // Clamp pan so the image doesn't fly off-screen
     const maxPan = Math.min(window.innerWidth, window.innerHeight) * 0.6 * (lightboxState.zoom - 1);
     lightboxState.panX = Math.max(-maxPan, Math.min(maxPan, lightboxState.startPanX + dx));
     lightboxState.panY = Math.max(-maxPan, Math.min(maxPan, lightboxState.startPanY + dy));
@@ -1291,7 +1419,6 @@ function ensureLightbox() {
     img.style.cursor = lightboxState.zoom > 1.001 ? 'grab' : 'zoom-in';
   });
 
-  // Double-tap / double-click toggles 100% ↔ 200%
   stage.addEventListener('click', (e) => {
     if (e.target !== img) return;
     const now = Date.now();
@@ -1312,7 +1439,6 @@ function openLightbox(record, blobUrl) {
   const img = lb.querySelector('.lightbox-img');
   const cap = lb.querySelector('.lightbox-caption');
 
-  // Reset zoom + pan every time
   lightboxState.zoom = 1;
   lightboxState.panX = 0;
   lightboxState.panY = 0;
