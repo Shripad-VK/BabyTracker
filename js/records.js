@@ -1,5 +1,5 @@
-// js/records.js — v12 (edit/delete actions, search, date-range filter)
-console.log('[records.js] v12 loaded — edit/delete, search, date-range filter');
+// js/records.js — v13 (zoom + pan in lightbox)
+console.log('[records.js] v13 loaded — lightbox zoom/pan controls');
 
 const RECORD_TYPES = {
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -580,7 +580,6 @@ function attachRecordImageClickHandler(container) {
   container.dataset.imgClickBound = '1';
 
   container.addEventListener('click', (e) => {
-    // Ignore action buttons (edit/delete) — they have their own handler
     if (e.target.closest('[data-action]')) return;
 
     const photoBtn = e.target.closest('.rec-view-photo');
@@ -704,9 +703,6 @@ function filterAndSortRecords(records, filterType, rangeFilter, search) {
   });
 }
 
-/**
- * Returns the currently filtered + sorted list (for Export filtered scope).
- */
 function getFilteredRecords(records) {
   return filterAndSortRecords(
     records,
@@ -1153,8 +1149,55 @@ function updateCarouselSlide(container) {
 }
 
 /* ============================================================
-   Lightbox
+   Lightbox — with zoom + pan
    ============================================================ */
+
+const lightboxState = {
+  zoom: 1,        // 1 = 100%, up to 3 = 300%
+  panX: 0,
+  panY: 0,
+  dragging: false,
+  dragStartX: 0,
+  dragStartY: 0,
+  startPanX: 0,
+  startPanY: 0,
+  lastTapMs: 0
+};
+
+const ZOOM_MIN = 1;
+const ZOOM_MAX = 3;
+const ZOOM_STEP = 0.25;
+
+function applyLightboxZoom(lb) {
+  const img = lb.querySelector('.lightbox-img');
+  const pct = lb.querySelector('.lz-pct');
+  if (!img) return;
+  if (lightboxState.zoom <= 1.001) {
+    lightboxState.panX = 0;
+    lightboxState.panY = 0;
+  }
+  img.style.transform =
+    `translate(${lightboxState.panX}px, ${lightboxState.panY}px) scale(${lightboxState.zoom})`;
+  img.style.cursor = lightboxState.zoom > 1.001 ? 'grab' : 'zoom-in';
+  if (pct) pct.textContent = Math.round(lightboxState.zoom * 100) + '%';
+}
+
+function lightboxZoomIn(lb) {
+  lightboxState.zoom = Math.min(ZOOM_MAX, +(lightboxState.zoom + ZOOM_STEP).toFixed(2));
+  applyLightboxZoom(lb);
+}
+
+function lightboxZoomOut(lb) {
+  lightboxState.zoom = Math.max(ZOOM_MIN, +(lightboxState.zoom - ZOOM_STEP).toFixed(2));
+  applyLightboxZoom(lb);
+}
+
+function lightboxZoomReset(lb) {
+  lightboxState.zoom = 1;
+  lightboxState.panX = 0;
+  lightboxState.panY = 0;
+  applyLightboxZoom(lb);
+}
 
 function ensureLightbox() {
   let lb = document.getElementById('lightbox');
@@ -1168,20 +1211,97 @@ function ensureLightbox() {
   lb.setAttribute('aria-label', 'Image full view');
   lb.innerHTML = `
     <div class="lightbox-inner">
+      <div class="lightbox-toolbar">
+        <button type="button" class="lz-btn lz-out" aria-label="Zoom out">−</button>
+        <button type="button" class="lz-btn lz-pct" aria-label="Reset zoom">100%</button>
+        <button type="button" class="lz-btn lz-in" aria-label="Zoom in">+</button>
+      </div>
       <button type="button" class="lightbox-close" aria-label="Close">✕</button>
-      <img class="lightbox-img" alt="">
+      <div class="lightbox-stage">
+        <img class="lightbox-img" alt="">
+      </div>
       <div class="lightbox-caption"></div>
     </div>
   `;
   document.body.appendChild(lb);
 
+  const stage = lb.querySelector('.lightbox-stage');
+  const img = lb.querySelector('.lightbox-img');
+  const btnOut = lb.querySelector('.lz-out');
+  const btnIn = lb.querySelector('.lz-in');
+  const btnPct = lb.querySelector('.lz-pct');
+
+  btnOut.addEventListener('click', (e) => { e.stopPropagation(); lightboxZoomOut(lb); });
+  btnIn.addEventListener('click', (e) => { e.stopPropagation(); lightboxZoomIn(lb); });
+  btnPct.addEventListener('click', (e) => { e.stopPropagation(); lightboxZoomReset(lb); });
+
+  // Click on backdrop closes
   lb.addEventListener('click', (e) => {
     if (e.target === lb) closeLightbox();
   });
   lb.querySelector('.lightbox-close').addEventListener('click', closeLightbox);
 
+  // Escape closes
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && lb.style.display === 'flex') closeLightbox();
+    if (lb.style.display !== 'flex') return;
+    if (e.key === 'Escape') closeLightbox();
+    else if (e.key === '+' || e.key === '=') lightboxZoomIn(lb);
+    else if (e.key === '-' || e.key === '_') lightboxZoomOut(lb);
+    else if (e.key === '0') lightboxZoomReset(lb);
+  });
+
+  // Wheel zoom over the stage
+  stage.addEventListener('wheel', (e) => {
+    if (lb.style.display !== 'flex') return;
+    e.preventDefault();
+    if (e.deltaY < 0) lightboxZoomIn(lb);
+    else lightboxZoomOut(lb);
+  }, { passive: false });
+
+  // Pointer pan when zoomed
+  stage.addEventListener('pointerdown', (e) => {
+    if (lightboxState.zoom <= 1.001) return;
+    lightboxState.dragging = true;
+    lightboxState.dragStartX = e.clientX;
+    lightboxState.dragStartY = e.clientY;
+    lightboxState.startPanX = lightboxState.panX;
+    lightboxState.startPanY = lightboxState.panY;
+    img.style.cursor = 'grabbing';
+    try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+
+  stage.addEventListener('pointermove', (e) => {
+    if (!lightboxState.dragging) return;
+    const dx = e.clientX - lightboxState.dragStartX;
+    const dy = e.clientY - lightboxState.dragStartY;
+    // Clamp pan so the image doesn't fly off-screen
+    const maxPan = Math.min(window.innerWidth, window.innerHeight) * 0.6 * (lightboxState.zoom - 1);
+    lightboxState.panX = Math.max(-maxPan, Math.min(maxPan, lightboxState.startPanX + dx));
+    lightboxState.panY = Math.max(-maxPan, Math.min(maxPan, lightboxState.startPanY + dy));
+    applyLightboxZoom(lb);
+  });
+
+  stage.addEventListener('pointerup', () => {
+    lightboxState.dragging = false;
+    img.style.cursor = lightboxState.zoom > 1.001 ? 'grab' : 'zoom-in';
+  });
+
+  stage.addEventListener('pointercancel', () => {
+    lightboxState.dragging = false;
+    img.style.cursor = lightboxState.zoom > 1.001 ? 'grab' : 'zoom-in';
+  });
+
+  // Double-tap / double-click toggles 100% ↔ 200%
+  stage.addEventListener('click', (e) => {
+    if (e.target !== img) return;
+    const now = Date.now();
+    if (now - lightboxState.lastTapMs < 320) {
+      if (lightboxState.zoom > 1.001) lightboxZoomReset(lb);
+      else { lightboxState.zoom = 2; lightboxState.panX = 0; lightboxState.panY = 0; applyLightboxZoom(lb); }
+      lightboxState.lastTapMs = 0;
+    } else {
+      lightboxState.lastTapMs = now;
+    }
   });
 
   return lb;
@@ -1192,7 +1312,15 @@ function openLightbox(record, blobUrl) {
   const img = lb.querySelector('.lightbox-img');
   const cap = lb.querySelector('.lightbox-caption');
 
+  // Reset zoom + pan every time
+  lightboxState.zoom = 1;
+  lightboxState.panX = 0;
+  lightboxState.panY = 0;
+  lightboxState.dragging = false;
+
   img.src = blobUrl;
+  applyLightboxZoom(lb);
+
   const text = buildCarouselCaption(record).text || '';
   const dateStr = formatDate(record.date);
   const byStr = record.by ? ` · by ${record.by}` : '';
@@ -1212,7 +1340,14 @@ function closeLightbox() {
   lb.style.display = 'none';
   document.body.style.overflow = '';
   const img = lb.querySelector('.lightbox-img');
-  if (img) img.src = '';
+  if (img) {
+    img.src = '';
+    img.style.transform = '';
+  }
+  lightboxState.zoom = 1;
+  lightboxState.panX = 0;
+  lightboxState.panY = 0;
+  lightboxState.dragging = false;
 }
 
 /* ============================================================
