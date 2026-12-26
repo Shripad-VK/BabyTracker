@@ -1,5 +1,5 @@
-// js/records.js — v14 (Doctor Appointment type + Upcoming Appointment dashboard card)
-console.log('[records.js] v14 loaded — Doctor Appointment type + Upcoming Appointment card');
+// js/records.js — v15 (gender field + Latest Scan dashboard card)
+console.log('[records.js] v15 loaded — gender field + Latest Scan dashboard card');
 
 const RECORD_TYPES = {
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -67,6 +67,7 @@ const RECORD_TYPES = {
     { name: 'description', label: 'Description', type: 'text' }
   ]},
   birth_details: { label: 'Birth Details', fields: [
+    { name: 'gender', label: 'Gender (Boy / Girl)', type: 'text' },
     { name: 'baby_name', label: 'Baby Name', type: 'text' },
     { name: 'birth_date', label: 'Birth Date', type: 'date' },
     { name: 'birth_time', label: 'Birth Time', type: 'time' },
@@ -460,6 +461,7 @@ function buildHumanSummary(r) {
     case 'birth_details': {
       const name = d.baby_name || 'Baby';
       const measures = [];
+      if (d.gender) measures.push(d.gender);
       if (d.weight_kg) measures.push(`${d.weight_kg} kg`);
       if (d.height_cm) measures.push(`${d.height_cm} cm`);
       if (d.blood_group) measures.push(d.blood_group);
@@ -929,7 +931,6 @@ function computeUpcomingAppointment(records) {
     if (r.type !== 'appointment') return;
     const dt = parseAppointmentDateTime(r);
     if (!dt) return;
-    // Include today's appointments even if the time already passed (still useful for "today")
     if (dt < today) return;
     list.push({ record: r, dt });
   });
@@ -984,6 +985,33 @@ function buildUpcomingAppointmentCard(appt) {
 }
 
 /* ============================================================
+   Latest Scan (dashboard card)
+   ============================================================ */
+
+function computeLatestScan(records) {
+  const scans = (records || [])
+    .filter(r => r.type === 'ultrasound')
+    .sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return (b.created_at || '').localeCompare(a.created_at || '');
+    });
+  if (!scans.length) return null;
+  return scans[0];
+}
+
+function buildLatestScanCard(scan) {
+  if (!scan) {
+    return { label: 'Latest Scan', value: '—', sub: 'No scan yet' };
+  }
+  const dateStr = formatDate(scan.date);
+  const note = (scan.note || '').trim();
+  let sub = note || 'Scan report';
+  // Keep the sub-line short so it fits in the card
+  if (sub.length > 90) sub = sub.slice(0, 88).trimEnd() + '…';
+  return { label: 'Latest Scan', value: dateStr, sub };
+}
+
+/* ============================================================
    Dashboard Computation
    ============================================================ */
 
@@ -999,7 +1027,8 @@ function computeDashboard(records) {
     lastUpdated: null,
     typeCounts: {},
     birthInfo: computeBirthInfo(records),
-    upcomingAppointment: computeUpcomingAppointment(records)
+    upcomingAppointment: computeUpcomingAppointment(records),
+    latestScan: computeLatestScan(records)
   };
 
   const yesterday = yesterdayISO();
@@ -1066,49 +1095,6 @@ function monthLabel(monthKey) {
   return monthKey;
 }
 
-function buildBirthCardText(birthInfo) {
-  if (!birthInfo || birthInfo.state === 'none') {
-    return { label: "Baby's Birth Date", value: '—', sub: 'No delivery date set' };
-  }
-
-  if (birthInfo.state === 'delivered') {
-    const b = birthInfo.birthRecord;
-    const d = b.data || {};
-    const dateStr = formatDate(birthInfo.dateIso);
-    const timeStr = d.birth_time ? formatTime(d.birth_time) : '';
-    const weightStr = d.weight_kg ? `${d.weight_kg} kg` : '';
-
-    const parts = [dateStr];
-    if (timeStr) parts.push(timeStr);
-    if (weightStr) parts.push(weightStr);
-
-    let sub = '';
-    if (birthInfo.ageDays === 0) sub = 'Born today 🎉';
-    else if (birthInfo.ageDays === 1) sub = '1 day old';
-    else if (birthInfo.ageDays > 1) sub = `${birthInfo.ageDays} days old`;
-    else sub = 'Date of Birth';
-
-    return {
-      label: "Baby's Birth Date",
-      value: parts.join(' · '),
-      sub
-    };
-  }
-
-  const dateStr = formatDate(birthInfo.dateIso);
-  const daysTxt = birthInfo.days === 0
-    ? 'Today!'
-    : birthInfo.days === 1
-      ? 'in 1 day'
-      : `in ${birthInfo.days} days`;
-
-  return {
-    label: 'Expected Delivery',
-    value: dateStr,
-    sub: daysTxt
-  };
-}
-
 function renderDashboard(records, container) {
   const s = computeDashboard(records);
 
@@ -1124,8 +1110,8 @@ function renderDashboard(records, container) {
     : '—';
   const bpSub = s.latestBP ? formatDate(s.latestBP.date) : 'No records yet';
 
-  const birthCard = buildBirthCardText(s.birthInfo);
   const apptCard = buildUpcomingAppointmentCard(s.upcomingAppointment);
+  const scanCard = buildLatestScanCard(s.latestScan);
 
   const topTypes = Object.entries(s.typeCounts)
     .sort((a, b) => b[1] - a[1])
@@ -1164,9 +1150,9 @@ function renderDashboard(records, container) {
         <div class="dash-sub">${formatDate(yesterdayISO())}</div>
       </div>
       <div class="dash-stat">
-        <div class="dash-label">${escapeHtml(birthCard.label)}</div>
-        <div class="dash-value dash-value-sm">${escapeHtml(birthCard.value)}</div>
-        <div class="dash-sub">${escapeHtml(birthCard.sub)}</div>
+        <div class="dash-label">${escapeHtml(scanCard.label)}</div>
+        <div class="dash-value dash-value-sm">${escapeHtml(scanCard.value)}</div>
+        <div class="dash-sub">${escapeHtml(scanCard.sub)}</div>
       </div>
     </div>
     <div class="dash-breakdown">
