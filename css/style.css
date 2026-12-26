@@ -881,6 +881,10 @@ body {
   box-shadow: var(--shadow-sm);
 }
 
+.dash-stat-appt {
+  border-left: 3px solid var(--brand);
+}
+
 .dash-label {
   font-size: .72rem;
   font-weight: 700;
@@ -942,10 +946,6 @@ body {
 .dash-chip b {
   font-weight: 800;
   margin-left: .15rem;
-}
-
-.dash-stat-appt {
-  border-left: 3px solid var(--brand);
 }
 
 /* ============================================================
@@ -1154,7 +1154,6 @@ body {
   gap: 1rem;
 }
 
-/* Zoom toolbar */
 .lightbox-toolbar {
   position: absolute;
   top: 0;
@@ -1292,6 +1291,7 @@ body {
 }
 .row label {
   flex: 1 1 160px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: .35rem;
@@ -1306,6 +1306,8 @@ body {
 .row input,
 .row select {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   padding: .65rem .8rem;
   border: 1.5px solid var(--border-strong);
   border-radius: var(--r-sm);
@@ -1315,7 +1317,33 @@ body {
   font-size: .95rem;
   transition: border-color var(--dur) var(--ease),
               box-shadow var(--dur) var(--ease);
+  box-sizing: border-box;
 }
+
+/* iOS Safari fix — native date/time inputs have intrinsic width that
+   overflows flex containers unless appearance is reset. */
+.row input[type="date"],
+.row input[type="time"],
+.row input[type="datetime-local"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  line-height: 1.35;
+  min-height: 2.6rem;
+}
+.row input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+}
+.row input[type="date"]::-webkit-calendar-picker-indicator {
+  margin-left: auto;
+  opacity: .75;
+  cursor: pointer;
+}
+
 .row select {
   appearance: none;
   -webkit-appearance: none;
@@ -1558,7 +1586,6 @@ body {
 .btn-capture:hover { transform: translateY(-1px); filter: brightness(1.05); }
 .btn-capture:active { transform: translateY(0); }
 
-/* Edit dialog */
 .edit-dialog { max-width: 640px; max-height: 92vh; overflow-y: auto; }
 .edit-form { padding: 1rem 1.1rem 1.25rem; }
 .edit-actions {
@@ -1585,7 +1612,6 @@ body {
 .btn-save-edit:active:not(:disabled) { transform: translateY(0); }
 .btn-save-edit:disabled { opacity: .7; cursor: progress; }
 
-/* Export dialog */
 .export-dialog { max-width: 480px; }
 .export-body { padding: 1rem 1.1rem 1.25rem; display: flex; flex-direction: column; gap: .9rem; }
 .export-opt { display: flex; flex-direction: column; gap: .35rem; }
@@ -1832,7 +1858,6 @@ body {
   background: var(--danger-soft);
 }
 
-/* Pager */
 .pager {
   display: flex;
   align-items: center;
