@@ -1,6 +1,5 @@
-// js/quick.js — v2
-// Pre-birth quick actions + birth-aware countdown
-console.log('[quick.js] v2 loaded — contraction timer, quick kicks, reminders, birth-aware countdown, scan card');
+// js/quick.js — v3 (banner shows "It's a Boy / Girl" + birth info after delivery)
+console.log('[quick.js] v3 loaded — It’s a Boy/Girl birth banner');
 
 const quickState = {
   role: null,
@@ -386,7 +385,7 @@ function maybeFireDailyNotification(yesterdayIso) {
 }
 
 /* ============================================================
-   4) Delivery countdown banner — now uses computeBirthInfo()
+   4) Delivery countdown / birth announcement banner
    ============================================================ */
 
 function renderDeliveryCountdown(records, container) {
@@ -395,7 +394,6 @@ function renderDeliveryCountdown(records, container) {
   const old = container.querySelector('.delivery-banner');
   if (old) old.remove();
 
-  // Prefer the shared helper from records.js
   let info = null;
   if (typeof computeBirthInfo === 'function') {
     info = computeBirthInfo(records);
@@ -407,16 +405,34 @@ function renderDeliveryCountdown(records, container) {
   banner.className = 'delivery-banner';
 
   if (info.state === 'delivered') {
-    const ageTxt = info.ageDays === 0
-      ? 'Born today 🎉'
-      : info.ageDays === 1
-        ? '1 day old'
-        : `${info.ageDays} days old`;
+    // Build "It's a Boy!" / "It's a Girl!" / "Baby is here!"
+    const b = info.birthRecord || {};
+    const d = b.data || {};
+    const g = String(d.gender || '').trim().toLowerCase();
+
+    let headline = 'Baby is here! 🎉';
+    if (g.startsWith('boy') || g === 'm' || g === 'male') headline = "It's a Boy! 🎉";
+    else if (g.startsWith('girl') || g === 'f' || g === 'female') headline = "It's a Girl! 🎉";
+
+    const subParts = [];
+    const birthDate = info.dateIso ? formatDate(info.dateIso) : '';
+    const birthTime = d.birth_time ? formatTime(d.birth_time) : '';
+    if (birthDate) subParts.push(birthDate);
+    if (birthTime) subParts.push(birthTime);
+    if (d.weight_kg) subParts.push(`${d.weight_kg} kg`);
+    if (d.height_cm) subParts.push(`${d.height_cm} cm`);
+    if (d.blood_group) subParts.push(d.blood_group);
+
+    // Age suffix if not born today
+    if (info.ageDays > 0) {
+      subParts.push(info.ageDays === 1 ? '1 day old' : `${info.ageDays} days old`);
+    }
+
     banner.innerHTML = `
       <span class="db-icon">👶</span>
       <div class="db-text">
-        <div class="db-days">${escapeHtml(ageTxt)}</div>
-        <div class="db-sub">${escapeHtml(info.label)} · ${escapeHtml(formatDate(info.dateIso))}</div>
+        <div class="db-days">${escapeHtml(headline)}</div>
+        <div class="db-sub">${escapeHtml(subParts.join(' · ') || info.label + ' · ' + formatDate(info.dateIso))}</div>
       </div>
     `;
   } else {
