@@ -1,4 +1,4 @@
-// js/app.js — v8
+// js/app.js — v9 (Hospital Bag modal + wiring)
 (function() {
   const role = sessionStorage.getItem('role');
   if (!role) {
@@ -68,7 +68,19 @@
     exportScope: document.getElementById('exportScope'),
     exportIncludeLinks: document.getElementById('exportIncludeLinks'),
     exportPdfToo: document.getElementById('exportPdfToo'),
-    exportMsg: document.getElementById('exportMsg')
+    exportMsg: document.getElementById('exportMsg'),
+
+    // Bag modal
+    bagModal: document.getElementById('bagModal'),
+    bagCloseBtn: document.getElementById('bagCloseBtn'),
+    bagDoneBtn: document.getElementById('bagDoneBtn'),
+    bagResetBtn: document.getElementById('bagResetBtn'),
+    bagProgressLine: document.getElementById('bagProgressLine'),
+    bagProgressFill: document.getElementById('bagProgressFill'),
+    bagItemsList: document.getElementById('bagItemsList'),
+    bagAddForm: document.getElementById('bagAddForm'),
+    bagAddInput: document.getElementById('bagAddInput'),
+    bagMsg: document.getElementById('bagMsg')
   };
 
   els.whoami.textContent = 'Logged in as ' + role;
@@ -77,7 +89,6 @@
   buildTypeOptions(els.recType);
   buildDynamicFields(els.recType.value, els.dynamicFields);
 
-  // Also prefill edit modal's month + type options once
   buildMonthOptions(els.editMonth);
   buildTypeOptions(els.editType);
 
@@ -311,7 +322,6 @@
 
     buildDynamicFields(rec.type, els.editDynamicFields);
 
-    // Prefill values from rec.data
     els.editDynamicFields.querySelectorAll('input[data-field-name]').forEach(inp => {
       const key = inp.dataset.fieldName;
       const v = rec.data && rec.data[key] != null ? String(rec.data[key]) : '';
@@ -345,7 +355,6 @@
     try {
       const updatedData = collectDynamicFields(els.editDynamicFields);
 
-      // Preserve existing image fields unless user explicitly cleared them
       const existing = allRecords.find(r => r.id === id);
       if (existing && existing.data) {
         if (existing.data.image_file_id && updatedData.image_file_id === undefined) {
@@ -474,6 +483,168 @@
   });
 
   /* ============================================================
+     Hospital Bag Checklist modal
+     ============================================================ */
+
+  let bagModalItems = [];   // working copy while modal is open
+  let bagModalRecordId = '';
+
+  function openBagModal() {
+    const info = computeHospitalBag(allRecords);
+    bagModalItems = info.items.map(i => ({ name: i.name, packed: !!i.packed }));
+    bagModalRecordId = info.recordId || '';
+    els.bagMsg.textContent = '';
+    els.bagMsg.classList.remove('error');
+    renderBagModalItems();
+    els.bagModal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeBagModal() {
+    els.bagModal.style.display = 'none';
+    document.body.style.overflow = '';
+  }
+
+  function renderBagModalItems() {
+    const total = bagModalItems.length;
+    const packed = bagModalItems.filter(i => i.packed).length;
+    els.bagProgressLine.textContent = `${packed} / ${total} packed`;
+    els.bagProgressFill.style.width = total ? `${Math.round((packed / total) * 100)}%` : '0%';
+
+    if (!total) {
+      els.bagItemsList.innerHTML = '<p class="muted">No items yet — add one below.</p>';
+      return;
+    }
+
+    els.bagItemsList.innerHTML = '';
+    bagModalItems.forEach((item, idx) => {
+      const row = document.createElement('label');
+      row.className = 'bag-item' + (item.packed ? ' packed' : '');
+      row.innerHTML = `
+        <input type="checkbox" data-bag-idx="${idx}" ${item.packed ? 'checked' : ''}>
+        <span class="bag-item-name">${escapeHtml(item.name)}</span>
+        <button type="button" class="bag-item-del" data-bag-del="${idx}" aria-label="Remove item">✕</button>
+      `;
+      els.bagItemsList.appendChild(row);
+    });
+
+    els.bagItemsList.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        const i = parseInt(cb.dataset.bagIdx, 10);
+        if (bagModalItems[i]) {
+          bagModalItems[i].packed = cb.checked;
+          renderBagModalItems();
+          saveBagToDrive();
+        }
+      });
+    });
+
+    els.bagItemsList.querySelectorAll('.bag-item-del').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const i = parseInt(btn.dataset.bagDel, 10);
+        if (isNaN(i)) return;
+        bagModalItems.splice(i, 1);
+        renderBagModalItems();
+        saveBagToDrive();
+      });
+    });
+  }
+
+  async function saveBagToDrive() {
+    if (!isAuthorized()) {
+      els.bagMsg.textContent = 'Connect Google Drive first to save.';
+      els.bagMsg.classList.add('error');
+      return;
+    }
+    try {
+      const current = await readData();
+      current.records = current.records || [];
+      const existingIdx = current.records.findIndex(r => r.type === 'hospital_bag');
+
+      const record = {
+        id: bagModalRecordId || (existingIdx !== -1 ? current.records[existingIdx].id : generateId()),
+        date: todayISO(),
+        month: quickMonthForBag(current.records),
+        type: 'hospital_bag',
+        data: {
+          items: bagModalItems.map(i => ({ name: i.name, packed: !!i.packed }))
+        },
+        note: '',
+        by: role,
+        created_at: new Date().toISOString()
+      };
+
+      if (existingIdx !== -1) {
+        record.id = current.records[existingIdx].id;
+        record.created_at = current.records[existingIdx].created_at || record.created_at;
+        current.records[existingIdx] = record;
+      } else {
+        current.records.push(record);
+      }
+      bagModalRecordId = record.id;
+
+      await writeData(current);
+      allRecords = current.records;
+      refreshAllUi();
+      els.bagMsg.textContent = 'Saved';
+      els.bagMsg.classList.remove('error');
+    } catch (err) {
+      console.error('Bag save failed:', err);
+      els.bagMsg.textContent = 'Save failed: ' + err.message;
+      els.bagMsg.classList.add('error');
+    }
+  }
+
+  function quickMonthForBag(records) {
+    if (!records || !records.length) return 'pregnancy_month_9';
+    const sorted = [...records].filter(r => r.type !== 'hospital_bag').sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return (b.created_at || '').localeCompare(a.created_at || '');
+    });
+    return (sorted[0] && sorted[0].month) || 'pregnancy_month_9';
+  }
+
+  els.bagAddForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const val = els.bagAddInput.value.trim();
+    if (!val) return;
+    bagModalItems.push({ name: val, packed: false });
+    els.bagAddInput.value = '';
+    renderBagModalItems();
+    await saveBagToDrive();
+  });
+
+  els.bagResetBtn.addEventListener('click', async () => {
+    const ok = confirm('Reset all items to unpacked?');
+    if (!ok) return;
+    bagModalItems = bagModalItems.map(i => ({ name: i.name, packed: false }));
+    renderBagModalItems();
+    await saveBagToDrive();
+  });
+
+  els.bagCloseBtn.addEventListener('click', closeBagModal);
+  els.bagDoneBtn.addEventListener('click', closeBagModal);
+  els.bagModal.addEventListener('click', (e) => {
+    if (e.target === els.bagModal) closeBagModal();
+  });
+
+  // Click on the Hospital Bag dashboard card opens the modal
+  els.dashboard.addEventListener('click', (e) => {
+    const bagCard = e.target.closest('[data-open-bag="1"]');
+    if (bagCard) openBagModal();
+  });
+  els.dashboard.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const bagCard = e.target.closest('[data-open-bag="1"]');
+    if (bagCard) {
+      e.preventDefault();
+      openBagModal();
+    }
+  });
+
+  /* ============================================================
      Refresh all UI after any data change
      ============================================================ */
 
@@ -485,7 +656,6 @@
 
     renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
 
-    // Keep the Records filter controls in sync with current state
     if (els.recordsTypeFilter.value !== recordsState.filterType) {
       els.recordsTypeFilter.value = recordsState.filterType;
     }
