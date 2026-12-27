@@ -1,5 +1,5 @@
-// js/quick.js — v3 (banner shows "It's a Boy / Girl" + birth info after delivery)
-console.log('[quick.js] v3 loaded — It’s a Boy/Girl birth banner');
+// js/quick.js — v4 (adds gestational age e.g. 37w 4d to top countdown banner)
+console.log('[quick.js] v4 loaded — gestation age in countdown banner');
 
 const quickState = {
   role: null,
@@ -39,6 +39,19 @@ async function quickAppendRecord(record) {
   quickState.allRecords = current.records;
   if (quickState.onDataChanged) quickState.onDataChanged(current.records);
   return true;
+}
+
+/* ============================================================
+   Gestational age helper
+   ============================================================ */
+
+function computeGestationalAge(daysUntilDue) {
+  const d = parseInt(daysUntilDue, 10);
+  if (isNaN(d)) return '';
+  const daysPregnant = Math.max(0, 280 - d);
+  const weeks = Math.floor(daysPregnant / 7);
+  const days = daysPregnant % 7;
+  return `${weeks}w ${days}d`;
 }
 
 /* ============================================================
@@ -405,7 +418,6 @@ function renderDeliveryCountdown(records, container) {
   banner.className = 'delivery-banner';
 
   if (info.state === 'delivered') {
-    // Build "It's a Boy!" / "It's a Girl!" / "Baby is here!"
     const b = info.birthRecord || {};
     const d = b.data || {};
     const g = String(d.gender || '').trim().toLowerCase();
@@ -423,7 +435,6 @@ function renderDeliveryCountdown(records, container) {
     if (d.height_cm) subParts.push(`${d.height_cm} cm`);
     if (d.blood_group) subParts.push(d.blood_group);
 
-    // Age suffix if not born today
     if (info.ageDays > 0) {
       subParts.push(info.ageDays === 1 ? '1 day old' : `${info.ageDays} days old`);
     }
@@ -441,10 +452,14 @@ function renderDeliveryCountdown(records, container) {
       : info.days === 1
         ? '1 day to go'
         : `${info.days} days to go`;
+
+    const gestation = computeGestationalAge(info.days);
+    const headline = gestation ? `${daysTxt} · ${gestation}` : daysTxt;
+
     banner.innerHTML = `
       <span class="db-icon">👶</span>
       <div class="db-text">
-        <div class="db-days">${escapeHtml(daysTxt)}</div>
+        <div class="db-days">${escapeHtml(headline)}</div>
         <div class="db-sub">${escapeHtml(info.label)} · ${escapeHtml(formatDate(info.dateIso))}</div>
       </div>
     `;
