@@ -1,5 +1,5 @@
-// js/records.js — v19 (role permissions, author filter, comments, activity strip)
-console.log('[records.js] v19 loaded — permissions + comments + activity + author filter');
+// js/records.js — v20 (Recent Activity limited to 4, no-scroll grid)
+console.log('[records.js] v20 loaded — Recent Activity capped at 4');
 
 const RECORD_TYPES = {
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -142,9 +142,7 @@ const POSTPARTUM_MONTHS = [
   'postpartum_month_10','postpartum_month_11','postpartum_month_12'
 ];
 
-/* ============================================================
-   Permissions (soft)
-   ============================================================ */
+/* Permissions */
 
 function canEditRecords(role) {
   const r = String(role || '').toLowerCase();
@@ -155,9 +153,7 @@ function canDeleteRecords(role) {
   return canEditRecords(role);
 }
 
-/* ============================================================
-   Date / Time Formatters
-   ============================================================ */
+/* Date / Time Formatters */
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 
@@ -258,9 +254,7 @@ function yesterdayISO() {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
-/* ============================================================
-   Record Helpers
-   ============================================================ */
+/* Record Helpers */
 
 function generateId() {
   return 'r_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
@@ -424,9 +418,7 @@ function escapeHtml(s) {
   }[c]));
 }
 
-/* ============================================================
-   Human-readable record rendering
-   ============================================================ */
+/* Human-readable record rendering */
 
 const TYPE_META = {
   fetal_movement: { icon: '🦶', title: 'Kick Count' },
@@ -473,31 +465,20 @@ function buildHumanSummary(r) {
     case 'fetal_movement': {
       const c = parseInt(d.count, 10);
       const dur = formatDurationShort(d.duration_minutes);
-      return {
-        summary: isNaN(c) ? 'Kick count recorded' : `${c} kicks`,
-        details: dur ? `over ${dur}` : ''
-      };
+      return { summary: isNaN(c) ? 'Kick count recorded' : `${c} kicks`, details: dur ? `over ${dur}` : '' };
     }
     case 'contraction': {
       const st = formatTime(d.start_time);
       const dur = d.duration_seconds ? `${d.duration_seconds} sec` : '';
       const gap = d.interval_minutes ? `every ${d.interval_minutes} min` : '';
-      return {
-        summary: st ? `Started ${st}` : 'Contraction',
-        details: [dur, gap].filter(Boolean).join(' · ')
-      };
+      return { summary: st ? `Started ${st}` : 'Contraction', details: [dur, gap].filter(Boolean).join(' · ') };
     }
     case 'weight': {
       const v = parseFloat(d.kg);
-      return {
-        summary: isNaN(v) ? 'Weight recorded' : `${v} kg`,
-        details: ''
-      };
+      return { summary: isNaN(v) ? 'Weight recorded' : `${v} kg`, details: '' };
     }
     case 'blood_pressure': {
-      if (d.systolic || d.diastolic) {
-        return { summary: `${d.systolic || '?'} / ${d.diastolic || '?'}`, details: '' };
-      }
+      if (d.systolic || d.diastolic) return { summary: `${d.systolic || '?'} / ${d.diastolic || '?'}`, details: '' };
       return { summary: 'Blood pressure recorded', details: '' };
     }
     case 'growth': {
@@ -516,32 +497,23 @@ function buildHumanSummary(r) {
       const doc = d.doctor ? `Doctor: ${d.doctor}` : 'Checkup';
       return { summary: doc, details: d.notes || '' };
     }
-    case 'ultrasound':
-      return { summary: 'Scan report', details: '' };
-    case 'bump_photo':
-      return { summary: 'Bump photo', details: '' };
+    case 'ultrasound': return { summary: 'Scan report', details: '' };
+    case 'bump_photo': return { summary: 'Bump photo', details: '' };
     case 'feeding': {
       const parts = [];
       if (d.method) parts.push(d.method);
       if (d.amount_ml) parts.push(`${d.amount_ml} ml`);
       if (d.side) parts.push(d.side === 'both' ? 'both sides' : d.side === 'L' ? 'left' : d.side === 'R' ? 'right' : d.side);
       const dur = formatDurationShort(d.duration_minutes);
-      return {
-        summary: parts.join(' · ') || 'Feeding recorded',
-        details: dur ? `${dur}` : ''
-      };
+      return { summary: parts.join(' · ') || 'Feeding recorded', details: dur ? `${dur}` : '' };
     }
     case 'sleep': {
       const st = formatTime(d.start_time);
       const en = formatTime(d.end_time);
       const dur = formatDurationShort(d.duration_minutes);
-      return {
-        summary: (st && en) ? `${st} → ${en}` : 'Sleep recorded',
-        details: dur
-      };
+      return { summary: (st && en) ? `${st} → ${en}` : 'Sleep recorded', details: dur };
     }
-    case 'diaper':
-      return { summary: d.kind ? capitalize(d.kind) + ' diaper' : 'Diaper change', details: '' };
+    case 'diaper': return { summary: d.kind ? capitalize(d.kind) + ' diaper' : 'Diaper change', details: '' };
     case 'pumping': {
       const parts = [];
       if (d.amount_ml) parts.push(`${d.amount_ml} ml`);
@@ -575,14 +547,11 @@ function buildHumanSummary(r) {
       if (d.height_cm) measures.push(`${d.height_cm} cm`);
       if (d.blood_group) measures.push(d.blood_group);
       const summaryLine = measures.length ? `${name} · ${measures.join(' · ')}` : name;
-
       const subParts = [];
       if (d.birth_date) subParts.push(`Born ${formatDate(d.birth_date)}`);
       if (d.birth_time) subParts.push(formatTime(d.birth_time));
       if (d.delivery_type) subParts.push(d.delivery_type);
-      if (d.apgar_1min || d.apgar_5min) {
-        subParts.push(`Apgar ${d.apgar_1min || '?'}/${d.apgar_5min || '?'}`);
-      }
+      if (d.apgar_1min || d.apgar_5min) subParts.push(`Apgar ${d.apgar_1min || '?'}/${d.apgar_5min || '?'}`);
       if (d.hospital) subParts.push(d.hospital);
       if (d.doctor) subParts.push(`Dr. ${d.doctor}`);
       return { summary: summaryLine, details: subParts.join(' · ') };
@@ -596,12 +565,9 @@ function buildHumanSummary(r) {
       else if (purpose) summaryLine = purpose;
       else if (doctor) summaryLine = `Appointment with Dr. ${doctor}`;
       else summaryLine = 'Doctor appointment';
-
       const subParts = [];
       if (d.patient) subParts.push(`For ${d.patient}`);
-      if (specialty && !purpose.toLowerCase().includes(specialty.toLowerCase())) {
-        subParts.push(specialty);
-      }
+      if (specialty && !purpose.toLowerCase().includes(specialty.toLowerCase())) subParts.push(specialty);
       if (d.hospital) subParts.push(d.hospital);
       if (d.appointment_time) subParts.push(formatTime(d.appointment_time));
       return { summary: summaryLine, details: subParts.join(' · ') };
@@ -653,15 +619,10 @@ function buildRecordItemHtml(r, opts) {
   const commentCount = comments.length;
 
   let summaryLine = human.summary;
-
-  if (note && (r.type === 'ultrasound' || r.type === 'checkup')) {
-    summaryLine = note;
-  }
+  if (note && (r.type === 'ultrasound' || r.type === 'checkup')) summaryLine = note;
 
   const detailPieces = [];
-  if (human.details && !(note && r.type === 'ultrasound' && human.details === note)) {
-    detailPieces.push(human.details);
-  }
+  if (human.details && !(note && r.type === 'ultrasound' && human.details === note)) detailPieces.push(human.details);
   const showNoteBelow = note && !(r.type === 'ultrasound' || r.type === 'checkup');
 
   const photoBtn = hasImage
@@ -719,9 +680,7 @@ function buildRecordItemHtml(r, opts) {
   `;
 }
 
-/* ============================================================
-   Clickable record images → full-screen lightbox
-   ============================================================ */
+/* Clickable record images */
 
 const recordImageCache = new Map();
 
@@ -736,9 +695,7 @@ let recordImageLookup = {};
 
 function rebuildRecordImageLookup(records) {
   recordImageLookup = {};
-  (records || []).forEach(r => {
-    if (r && r.id) recordImageLookup[r.id] = r;
-  });
+  (records || []).forEach(r => { if (r && r.id) recordImageLookup[r.id] = r; });
 }
 
 function findRecordById(id) {
@@ -792,9 +749,7 @@ function attachRecordImageClickHandler(container) {
   });
 }
 
-/* ============================================================
-   Record actions (edit / delete / comments)
-   ============================================================ */
+/* Record actions */
 
 function attachRecordActions(container, handlers) {
   if (!container || container.dataset.actionsBound === '1') return;
@@ -825,9 +780,7 @@ function attachRecordActions(container, handlers) {
   });
 }
 
-/* ============================================================
-   Records list (paginated + type + author + date-range + search)
-   ============================================================ */
+/* Records list */
 
 const RECORDS_PER_PAGE = 10;
 
@@ -895,18 +848,10 @@ function searchFilterRecord(r, query) {
 function filterAndSortRecords(records, filterType, rangeFilter, search, authorFilter) {
   let list = (records || []).filter(r => r && r.type !== 'hospital_bag' && r.type !== 'todo_checklist');
 
-  if (filterType && filterType !== 'all') {
-    list = list.filter(r => r.type === filterType);
-  }
-  if (authorFilter && authorFilter !== 'all') {
-    list = list.filter(r => String(r.by || '').toLowerCase() === authorFilter);
-  }
-  if (rangeFilter && rangeFilter !== 'all') {
-    list = list.filter(r => dateRangeFilterRecord(r, rangeFilter));
-  }
-  if (search) {
-    list = list.filter(r => searchFilterRecord(r, search));
-  }
+  if (filterType && filterType !== 'all') list = list.filter(r => r.type === filterType);
+  if (authorFilter && authorFilter !== 'all') list = list.filter(r => String(r.by || '').toLowerCase() === authorFilter);
+  if (rangeFilter && rangeFilter !== 'all') list = list.filter(r => dateRangeFilterRecord(r, rangeFilter));
+  if (search) list = list.filter(r => searchFilterRecord(r, search));
 
   return [...list].sort((a, b) => {
     if (a.date !== b.date) return b.date.localeCompare(a.date);
@@ -1003,9 +948,7 @@ function renderRecords(records, container) {
   attachRecordImageClickHandler(container);
 }
 
-/* ============================================================
-   Birth info
-   ============================================================ */
+/* Birth info */
 
 function computeBirthInfo(records) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -1024,23 +967,13 @@ function computeBirthInfo(records) {
     const birthDateIso = (b.data && b.data.birth_date) || b.date || '';
     const d = new Date(birthDateIso + 'T00:00:00');
     const ageDays = isNaN(d.getTime()) ? null : Math.max(0, Math.round((today - d) / 86400000));
-    return {
-      state: 'delivered',
-      dateIso: birthDateIso,
-      birthRecord: b,
-      ageDays,
-      label: 'Date of Birth'
-    };
+    return { state: 'delivered', dateIso: birthDateIso, birthRecord: b, ageDays, label: 'Date of Birth' };
   }
 
   const candidates = [];
   (records || []).forEach(r => {
     if (r.type !== 'milestone') return;
-    const text = [
-      r.note || '',
-      (r.data && r.data.category) || '',
-      (r.data && r.data.description) || ''
-    ].join(' ').toLowerCase();
+    const text = [r.note || '', (r.data && r.data.category) || '', (r.data && r.data.description) || ''].join(' ').toLowerCase();
     const looksLikeDue = /delivery|due date|\bedd\b|expected/.test(text);
     if (!looksLikeDue) return;
     if (!r.date) return;
@@ -1068,9 +1001,7 @@ function computeBirthInfo(records) {
   return { state: 'none' };
 }
 
-/* ============================================================
-   Upcoming appointment
-   ============================================================ */
+/* Upcoming appointment */
 
 function parseAppointmentDateTime(r) {
   const iso = r && r.date;
@@ -1133,9 +1064,7 @@ function buildUpcomingAppointmentCard(appt) {
   return { label: 'Upcoming Appointment', value: valueParts.join(' · '), sub };
 }
 
-/* ============================================================
-   Smart Checklist
-   ============================================================ */
+/* Smart Checklist */
 
 function isBabyDelivered(records) {
   return (records || []).some(r => r.type === 'birth_details');
@@ -1180,31 +1109,23 @@ function buildChecklistCard(info) {
   const label = isTodo ? 'To-Do / Shopping' : 'Hospital Bag';
   const { packed, total, allPacked, nextApptDate, hasRecord } = info;
 
-  if (!hasRecord) {
-    return { label, value: `0 / ${total}`, sub: 'Tap to open checklist' };
-  }
+  if (!hasRecord) return { label, value: `0 / ${total}`, sub: 'Tap to open checklist' };
   const left = total - packed;
   const nextStr = (!isTodo && nextApptDate) ? ` · Next visit ${formatDate(nextApptDate)}` : '';
 
   if (allPacked) {
-    return {
-      label,
-      value: `${packed} / ${total}`,
-      sub: isTodo ? `All done ✅${nextStr}` : `All packed ✅${nextStr}`
-    };
+    return { label, value: `${packed} / ${total}`, sub: isTodo ? `All done ✅${nextStr}` : `All packed ✅${nextStr}` };
   }
   return { label, value: `${packed} / ${total}`, sub: `${left} left${nextStr}` };
 }
 
-/* ============================================================
-   Activity strip (recent 5 records by created_at)
-   ============================================================ */
+/* Activity strip — limited to 4, no scroll needed */
 
 function buildActivityStrip(records) {
   const list = (records || [])
     .filter(r => r && r.type !== 'hospital_bag' && r.type !== 'todo_checklist' && r.created_at)
     .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
-    .slice(0, 5);
+    .slice(0, 4);   // ← cap at 4
 
   if (!list.length) return '';
 
@@ -1213,8 +1134,9 @@ function buildActivityStrip(records) {
     const who = roleAvatar(r.by);
     const ago = formatRelativeAgo(r.created_at);
     const hasImage = r.data && r.data.image_file_id;
+    const fullTitle = `${who.label} — ${meta.title}`;
     return `
-      <button type="button" class="activity-chip" data-activity-record-id="${escapeHtml(r.id)}" ${hasImage ? 'data-activity-has-image="1"' : ''}>
+      <button type="button" class="activity-chip" data-activity-record-id="${escapeHtml(r.id)}" ${hasImage ? 'data-activity-has-image="1"' : ''} title="${escapeHtml(fullTitle)}">
         <span class="activity-icon">${meta.icon}</span>
         <span class="activity-text">
           <b style="color:${who.color}">${escapeHtml(who.label)}</b>
@@ -1233,9 +1155,7 @@ function buildActivityStrip(records) {
   `;
 }
 
-/* ============================================================
-   Dashboard Computation
-   ============================================================ */
+/* Dashboard Computation */
 
 function computeDashboard(records) {
   const stats = {
@@ -1285,14 +1205,10 @@ function computeDashboard(records) {
       if (!isNaN(c)) stats.fetalYesterday += c;
     }
 
-    if (r.type === 'contraction' && r.date === today) {
-      stats.contractionToday += 1;
-    }
+    if (r.type === 'contraction' && r.date === today) stats.contractionToday += 1;
 
     if (r.created_at) {
-      if (!stats.lastUpdated || r.created_at > stats.lastUpdated.created_at) {
-        stats.lastUpdated = r;
-      }
+      if (!stats.lastUpdated || r.created_at > stats.lastUpdated.created_at) stats.lastUpdated = r;
     }
   });
 
@@ -1387,9 +1303,7 @@ function renderDashboard(records, container) {
   `;
 }
 
-/* ============================================================
-   Memory Carousel
-   ============================================================ */
+/* Memory Carousel */
 
 const carouselState = {
   records: [],
@@ -1430,20 +1344,14 @@ function buildCarouselCaption(r) {
 }
 
 function stopCarouselAutoplay() {
-  if (carouselState.timer) {
-    clearInterval(carouselState.timer);
-    carouselState.timer = null;
-  }
+  if (carouselState.timer) { clearInterval(carouselState.timer); carouselState.timer = null; }
 }
 
 function startCarouselAutoplay(container) {
   stopCarouselAutoplay();
   if (carouselState.slides.length <= 1) return;
   carouselState.timer = setInterval(() => {
-    if (!document.body.contains(container)) {
-      stopCarouselAutoplay();
-      return;
-    }
+    if (!document.body.contains(container)) { stopCarouselAutoplay(); return; }
     carouselState.index = (carouselState.index + 1) % carouselState.slides.length;
     updateCarouselSlide(container);
   }, carouselState.autoplayMs);
@@ -1487,36 +1395,21 @@ function updateCarouselSlide(container) {
   imgEl.onclick = () => openLightbox(slide.record, slide.blobUrl);
 }
 
-/* ============================================================
-   Lightbox — with zoom + pan
-   ============================================================ */
+/* Lightbox with zoom + pan */
 
 const lightboxState = {
-  zoom: 1,
-  panX: 0,
-  panY: 0,
-  dragging: false,
-  dragStartX: 0,
-  dragStartY: 0,
-  startPanX: 0,
-  startPanY: 0,
-  lastTapMs: 0
+  zoom: 1, panX: 0, panY: 0, dragging: false,
+  dragStartX: 0, dragStartY: 0, startPanX: 0, startPanY: 0, lastTapMs: 0
 };
 
-const ZOOM_MIN = 1;
-const ZOOM_MAX = 3;
-const ZOOM_STEP = 0.25;
+const ZOOM_MIN = 1, ZOOM_MAX = 3, ZOOM_STEP = 0.25;
 
 function applyLightboxZoom(lb) {
   const img = lb.querySelector('.lightbox-img');
   const pct = lb.querySelector('.lz-pct');
   if (!img) return;
-  if (lightboxState.zoom <= 1.001) {
-    lightboxState.panX = 0;
-    lightboxState.panY = 0;
-  }
-  img.style.transform =
-    `translate(${lightboxState.panX}px, ${lightboxState.panY}px) scale(${lightboxState.zoom})`;
+  if (lightboxState.zoom <= 1.001) { lightboxState.panX = 0; lightboxState.panY = 0; }
+  img.style.transform = `translate(${lightboxState.panX}px, ${lightboxState.panY}px) scale(${lightboxState.zoom})`;
   img.style.cursor = lightboxState.zoom > 1.001 ? 'grab' : 'zoom-in';
   if (pct) pct.textContent = Math.round(lightboxState.zoom * 100) + '%';
 }
@@ -1525,16 +1418,12 @@ function lightboxZoomIn(lb) {
   lightboxState.zoom = Math.min(ZOOM_MAX, +(lightboxState.zoom + ZOOM_STEP).toFixed(2));
   applyLightboxZoom(lb);
 }
-
 function lightboxZoomOut(lb) {
   lightboxState.zoom = Math.max(ZOOM_MIN, +(lightboxState.zoom - ZOOM_STEP).toFixed(2));
   applyLightboxZoom(lb);
 }
-
 function lightboxZoomReset(lb) {
-  lightboxState.zoom = 1;
-  lightboxState.panX = 0;
-  lightboxState.panY = 0;
+  lightboxState.zoom = 1; lightboxState.panX = 0; lightboxState.panY = 0;
   applyLightboxZoom(lb);
 }
 
@@ -1588,8 +1477,7 @@ function ensureLightbox() {
   stage.addEventListener('wheel', (e) => {
     if (lb.style.display !== 'flex') return;
     e.preventDefault();
-    if (e.deltaY < 0) lightboxZoomIn(lb);
-    else lightboxZoomOut(lb);
+    if (e.deltaY < 0) lightboxZoomIn(lb); else lightboxZoomOut(lb);
   }, { passive: false });
 
   stage.addEventListener('pointerdown', (e) => {
@@ -1617,7 +1505,6 @@ function ensureLightbox() {
     lightboxState.dragging = false;
     img.style.cursor = lightboxState.zoom > 1.001 ? 'grab' : 'zoom-in';
   });
-
   stage.addEventListener('pointercancel', () => {
     lightboxState.dragging = false;
     img.style.cursor = lightboxState.zoom > 1.001 ? 'grab' : 'zoom-in';
@@ -1630,9 +1517,7 @@ function ensureLightbox() {
       if (lightboxState.zoom > 1.001) lightboxZoomReset(lb);
       else { lightboxState.zoom = 2; lightboxState.panX = 0; lightboxState.panY = 0; applyLightboxZoom(lb); }
       lightboxState.lastTapMs = 0;
-    } else {
-      lightboxState.lastTapMs = now;
-    }
+    } else lightboxState.lastTapMs = now;
   });
 
   return lb;
@@ -1643,11 +1528,7 @@ function openLightbox(record, blobUrl) {
   const img = lb.querySelector('.lightbox-img');
   const cap = lb.querySelector('.lightbox-caption');
 
-  lightboxState.zoom = 1;
-  lightboxState.panX = 0;
-  lightboxState.panY = 0;
-  lightboxState.dragging = false;
-
+  lightboxState.zoom = 1; lightboxState.panX = 0; lightboxState.panY = 0; lightboxState.dragging = false;
   img.src = blobUrl;
   applyLightboxZoom(lb);
 
@@ -1670,32 +1551,20 @@ function closeLightbox() {
   lb.style.display = 'none';
   document.body.style.overflow = '';
   const img = lb.querySelector('.lightbox-img');
-  if (img) {
-    img.src = '';
-    img.style.transform = '';
-  }
-  lightboxState.zoom = 1;
-  lightboxState.panX = 0;
-  lightboxState.panY = 0;
-  lightboxState.dragging = false;
+  if (img) { img.src = ''; img.style.transform = ''; }
+  lightboxState.zoom = 1; lightboxState.panX = 0; lightboxState.panY = 0; lightboxState.dragging = false;
 }
 
-/* ============================================================
-   Carousel render
-   ============================================================ */
+/* Carousel render */
 
 async function renderCarousel(records, container, filterType) {
   const card = document.getElementById('carouselCard');
-
   if (filterType !== undefined) carouselState.filterType = filterType;
   const recs = collectImageRecords(records, carouselState.filterType);
-
   stopCarouselAutoplay();
 
   if (!recs.length) {
-    carouselState.records = [];
-    carouselState.slides = [];
-    carouselState.index = 0;
+    carouselState.records = []; carouselState.slides = []; carouselState.index = 0;
     if (card) card.style.display = 'none';
     container.innerHTML = '';
     return;
@@ -1739,10 +1608,7 @@ async function renderCarousel(records, container, filterType) {
   if (loadToken !== carouselState.loadToken) return;
 
   const slides = results.filter(Boolean);
-  if (!slides.length) {
-    if (card) card.style.display = 'none';
-    return;
-  }
+  if (!slides.length) { if (card) card.style.display = 'none'; return; }
 
   carouselState.slides = slides;
   carouselState.index = 0;
