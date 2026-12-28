@@ -1,4 +1,4 @@
-// js/app.js — v11 (smart checklist mode: hospital bag → to-do after birth)
+// js/app.js — v12 (permissions + author filter + comments + activity strip)
 (function() {
   const role = sessionStorage.getItem('role');
   if (!role) {
@@ -40,6 +40,7 @@
     recordsList: document.getElementById('recordsList'),
     recordsPager: document.getElementById('recordsPager'),
     recordsTypeFilter: document.getElementById('recordsTypeFilter'),
+    recordsAuthorFilter: document.getElementById('recordsAuthorFilter'),
     recordsRangeFilter: document.getElementById('recordsRangeFilter'),
     recordsSearch: document.getElementById('recordsSearch'),
     carouselTypeFilter: document.getElementById('carouselTypeFilter'),
@@ -78,7 +79,16 @@
     bagItemsList: document.getElementById('bagItemsList'),
     bagAddForm: document.getElementById('bagAddForm'),
     bagAddInput: document.getElementById('bagAddInput'),
-    bagMsg: document.getElementById('bagMsg')
+    bagMsg: document.getElementById('bagMsg'),
+
+    commentsModal: document.getElementById('commentsModal'),
+    commentsCloseBtn: document.getElementById('commentsCloseBtn'),
+    commentsRecordSummary: document.getElementById('commentsRecordSummary'),
+    commentsThread: document.getElementById('commentsThread'),
+    commentsForm: document.getElementById('commentsForm'),
+    commentsInput: document.getElementById('commentsInput'),
+    commentsSubmitBtn: document.getElementById('commentsSubmitBtn'),
+    commentsMsg: document.getElementById('commentsMsg')
   };
 
   els.whoami.textContent = 'Logged in as ' + role;
@@ -126,11 +136,8 @@
   });
 
   function waitForGoogle(callback) {
-    if (typeof google !== 'undefined' && google.accounts) {
-      callback();
-    } else {
-      setTimeout(() => waitForGoogle(callback), 100);
-    }
+    if (typeof google !== 'undefined' && google.accounts) callback();
+    else setTimeout(() => waitForGoogle(callback), 100);
   }
 
   waitForGoogle(() => {
@@ -142,15 +149,10 @@
     });
   });
 
-  els.authBtn.addEventListener('click', () => {
-    requestToken();
-  });
+  els.authBtn.addEventListener('click', () => requestToken());
 
   els.exportBtn.addEventListener('click', () => {
-    if (!allRecords.length) {
-      alert('No records to export.');
-      return;
-    }
+    if (!allRecords.length) { alert('No records to export.'); return; }
     openExportModal();
   });
 
@@ -159,15 +161,10 @@
      ============================================================ */
 
   function setSelectedImage(file) {
-    if (!file) {
-      clearSelectedImage();
-      return;
-    }
+    if (!file) { clearSelectedImage(); return; }
     selectedImageFile = file;
     const url = URL.createObjectURL(file);
-    if (els.imagePreview.dataset.url) {
-      URL.revokeObjectURL(els.imagePreview.dataset.url);
-    }
+    if (els.imagePreview.dataset.url) URL.revokeObjectURL(els.imagePreview.dataset.url);
     els.imagePreview.src = url;
     els.imagePreview.dataset.url = url;
     els.imagePreviewWrap.style.display = '';
@@ -187,28 +184,19 @@
     if (els.recImageCapture) els.recImageCapture.value = '';
   }
 
-  els.pickFromDeviceBtn.addEventListener('click', () => {
-    els.recImage.click();
-  });
+  els.pickFromDeviceBtn.addEventListener('click', () => els.recImage.click());
 
   els.recImage.addEventListener('change', () => {
-    if (els.recImage.files && els.recImage.files[0]) {
-      setSelectedImage(els.recImage.files[0]);
-    }
+    if (els.recImage.files && els.recImage.files[0]) setSelectedImage(els.recImage.files[0]);
   });
 
   els.takePhotoBtn.addEventListener('click', async () => {
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      openCameraModal();
-    } else {
-      els.recImageCapture.click();
-    }
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) openCameraModal();
+    else els.recImageCapture.click();
   });
 
   els.recImageCapture.addEventListener('change', () => {
-    if (els.recImageCapture.files && els.recImageCapture.files[0]) {
-      setSelectedImage(els.recImageCapture.files[0]);
-    }
+    if (els.recImageCapture.files && els.recImageCapture.files[0]) setSelectedImage(els.recImageCapture.files[0]);
   });
 
   els.clearImageBtn.addEventListener('click', clearSelectedImage);
@@ -239,10 +227,7 @@
   }
 
   els.cameraCloseBtn.addEventListener('click', closeCameraModal);
-
-  els.cameraModal.addEventListener('click', (e) => {
-    if (e.target === els.cameraModal) closeCameraModal();
-  });
+  els.cameraModal.addEventListener('click', (e) => { if (e.target === els.cameraModal) closeCameraModal(); });
 
   els.cameraCaptureBtn.addEventListener('click', () => {
     const video = els.cameraVideo;
@@ -256,10 +241,7 @@
     const ctx = canvas.getContext('2d');
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     canvas.toBlob((blob) => {
-      if (!blob) {
-        els.cameraError.textContent = 'Could not capture image.';
-        return;
-      }
+      if (!blob) { els.cameraError.textContent = 'Could not capture image.'; return; }
       const ts = new Date();
       const name = `camera_${ts.getFullYear()}${pad2(ts.getMonth() + 1)}${pad2(ts.getDate())}_${pad2(ts.getHours())}${pad2(ts.getMinutes())}${pad2(ts.getSeconds())}.jpg`;
       const file = new File([blob], name, { type: 'image/jpeg' });
@@ -274,12 +256,17 @@
 
   els.recordsTypeFilter.addEventListener('change', () => {
     setRecordsFilter({ filterType: els.recordsTypeFilter.value });
-    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers());
+    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
+  });
+
+  els.recordsAuthorFilter.addEventListener('change', () => {
+    setRecordsFilter({ authorFilter: els.recordsAuthorFilter.value });
+    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
   });
 
   els.recordsRangeFilter.addEventListener('change', () => {
     setRecordsFilter({ rangeFilter: els.recordsRangeFilter.value });
-    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers());
+    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
   });
 
   let searchDebounceTimer = null;
@@ -287,7 +274,7 @@
     clearTimeout(searchDebounceTimer);
     searchDebounceTimer = setTimeout(() => {
       setRecordsFilter({ search: els.recordsSearch.value });
-      renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers());
+      renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
     }, 180);
   });
 
@@ -296,17 +283,22 @@
   });
 
   /* ============================================================
-     Edit / Delete flows
+     Edit / Delete / Comments handlers
      ============================================================ */
 
   function buildActionHandlers() {
     return {
       onEdit: (rec) => openEditModal(rec),
-      onDelete: (rec) => handleDeleteRecord(rec)
+      onDelete: (rec) => handleDeleteRecord(rec),
+      onComments: (rec) => openCommentsModal(rec)
     };
   }
 
   function openEditModal(rec) {
+    if (!canEditRecords(role)) {
+      alert('Only Mother or Father can edit records.');
+      return;
+    }
     els.editRecordId.value = rec.id;
     els.editDate.value = rec.date || todayISO();
     els.editMonth.value = rec.month || '';
@@ -337,12 +329,15 @@
 
   els.editCloseBtn.addEventListener('click', closeEditModal);
   els.editCancelBtn.addEventListener('click', closeEditModal);
-  els.editModal.addEventListener('click', (e) => {
-    if (e.target === els.editModal) closeEditModal();
-  });
+  els.editModal.addEventListener('click', (e) => { if (e.target === els.editModal) closeEditModal(); });
 
   els.editForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!canEditRecords(role)) {
+      els.editMsg.textContent = 'Only Mother or Father can edit records.';
+      els.editMsg.classList.add('error');
+      return;
+    }
     const id = els.editRecordId.value;
     if (!id) return;
 
@@ -369,6 +364,7 @@
         type: els.editType.value || (existing && existing.type) || '',
         data: updatedData,
         note: els.editNote.value.trim(),
+        comments: (existing && Array.isArray(existing.comments)) ? existing.comments : [],
         by: (existing && existing.by) || role,
         created_at: (existing && existing.created_at) || new Date().toISOString()
       };
@@ -376,9 +372,7 @@
       const current = await readData();
       current.records = current.records || [];
       const idx = current.records.findIndex(r => r.id === id);
-      if (idx === -1) {
-        throw new Error('Record not found in Drive — try Refresh first.');
-      }
+      if (idx === -1) throw new Error('Record not found in Drive — try Refresh first.');
       current.records[idx] = updatedRecord;
       await writeData(current);
 
@@ -395,6 +389,10 @@
   });
 
   async function handleDeleteRecord(rec) {
+    if (!canDeleteRecords(role)) {
+      alert('Only Mother or Father can delete records.');
+      return;
+    }
     if (!isAuthorized()) {
       alert('Connect Google Drive first.');
       return;
@@ -424,7 +422,124 @@
   }
 
   /* ============================================================
-     Export Options modal
+     Comments modal
+     ============================================================ */
+
+  let commentsRecordId = '';
+
+  function openCommentsModal(rec) {
+    if (!rec) return;
+    commentsRecordId = rec.id;
+    els.commentsMsg.textContent = '';
+    els.commentsMsg.classList.remove('error');
+    els.commentsInput.value = '';
+
+    const meta = humanTypeMeta(rec.type);
+    const human = buildHumanSummary(rec);
+    const who = roleAvatar(rec.by);
+
+    els.commentsRecordSummary.innerHTML = `
+      <div class="cr-summary-top">
+        <span class="cr-icon">${meta.icon}</span>
+        <div class="cr-text">
+          <div class="cr-title">${escapeHtml(meta.title)} · ${escapeHtml(formatDate(rec.date))}</div>
+          <div class="cr-sub">${escapeHtml(human.summary || '')}${human.details ? ' · ' + escapeHtml(human.details) : ''}</div>
+          <div class="cr-author">by ${escapeHtml(who.label)}</div>
+        </div>
+      </div>
+    `;
+
+    renderCommentsThread(rec);
+    els.commentsModal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    setTimeout(() => { try { els.commentsInput.focus(); } catch (e) {} }, 80);
+  }
+
+  function closeCommentsModal() {
+    els.commentsModal.style.display = 'none';
+    document.body.style.overflow = '';
+    commentsRecordId = '';
+  }
+
+  function renderCommentsThread(rec) {
+    const list = Array.isArray(rec.comments) ? rec.comments : [];
+    if (!list.length) {
+      els.commentsThread.innerHTML = '<p class="muted">No comments yet. Be the first to add one.</p>';
+      return;
+    }
+
+    els.commentsThread.innerHTML = '';
+    list
+      .slice()
+      .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''))
+      .forEach(c => {
+        const who = roleAvatar(c.by);
+        const div = document.createElement('div');
+        div.className = 'comment-item';
+        div.innerHTML = `
+          <div class="comment-avatar" style="background:${who.color}">${escapeHtml(who.short)}</div>
+          <div class="comment-body">
+            <div class="comment-meta">
+              <b>${escapeHtml(who.label)}</b>
+              <span>${escapeHtml(formatDateTime(c.created_at))}</span>
+            </div>
+            <div class="comment-text">${escapeHtml(c.text || '')}</div>
+          </div>
+        `;
+        els.commentsThread.appendChild(div);
+      });
+  }
+
+  els.commentsCloseBtn.addEventListener('click', closeCommentsModal);
+  els.commentsModal.addEventListener('click', (e) => { if (e.target === els.commentsModal) closeCommentsModal(); });
+
+  els.commentsForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = els.commentsInput.value.trim();
+    if (!text || !commentsRecordId) return;
+    if (!isAuthorized()) {
+      els.commentsMsg.textContent = 'Connect Google Drive first.';
+      els.commentsMsg.classList.add('error');
+      return;
+    }
+
+    els.commentsSubmitBtn.disabled = true;
+    els.commentsMsg.textContent = '';
+    els.commentsMsg.classList.remove('error');
+
+    try {
+      const current = await readData();
+      current.records = current.records || [];
+      const idx = current.records.findIndex(r => r.id === commentsRecordId);
+      if (idx === -1) throw new Error('Record not found — try Refresh.');
+
+      const rec = current.records[idx];
+      if (!Array.isArray(rec.comments)) rec.comments = [];
+      rec.comments.push({
+        id: generateId(),
+        by: role,
+        text,
+        created_at: new Date().toISOString()
+      });
+
+      await writeData(current);
+      allRecords = current.records;
+      els.commentsInput.value = '';
+      els.commentsMsg.textContent = 'Comment added.';
+
+      renderCommentsThread(rec);
+      refreshAllUi();
+    } catch (err) {
+      console.error(err);
+      els.commentsMsg.textContent = 'Error: ' + err.message;
+      els.commentsMsg.classList.add('error');
+    } finally {
+      els.commentsSubmitBtn.disabled = false;
+    }
+  });
+
+  /* ============================================================
+     Export modal
      ============================================================ */
 
   function openExportModal() {
@@ -441,9 +556,7 @@
 
   els.exportCloseBtn.addEventListener('click', closeExportModal);
   els.exportCancelBtn.addEventListener('click', closeExportModal);
-  els.exportModal.addEventListener('click', (e) => {
-    if (e.target === els.exportModal) closeExportModal();
-  });
+  els.exportModal.addEventListener('click', (e) => { if (e.target === els.exportModal) closeExportModal(); });
 
   els.exportGoBtn.addEventListener('click', () => {
     els.exportMsg.textContent = '';
@@ -468,9 +581,7 @@
 
       exportToExcel(recordsToExport, { includeLinks });
 
-      if (pdfToo) {
-        printPdfSummary(allRecords);
-      }
+      if (pdfToo) printPdfSummary(allRecords);
 
       closeExportModal();
     } catch (err) {
@@ -481,7 +592,7 @@
   });
 
   /* ============================================================
-     Smart Checklist modal (Hospital Bag → To-Do after birth)
+     Smart Checklist modal
      ============================================================ */
 
   let bagModalItems = [];
@@ -582,9 +693,7 @@
         date: todayISO(),
         month: quickMonthForBag(current.records),
         type: recordType,
-        data: {
-          items: bagModalItems.map(i => ({ name: i.name, packed: !!i.packed }))
-        },
+        data: { items: bagModalItems.map(i => ({ name: i.name, packed: !!i.packed })) },
         note: '',
         by: role,
         created_at: new Date().toISOString()
@@ -613,10 +722,12 @@
 
   function quickMonthForBag(records) {
     if (!records || !records.length) return 'pregnancy_month_9';
-    const sorted = [...records].filter(r => r.type !== 'hospital_bag' && r.type !== 'todo_checklist').sort((a, b) => {
-      if (a.date !== b.date) return b.date.localeCompare(a.date);
-      return (b.created_at || '').localeCompare(a.created_at || '');
-    });
+    const sorted = [...records]
+      .filter(r => r.type !== 'hospital_bag' && r.type !== 'todo_checklist')
+      .sort((a, b) => {
+        if (a.date !== b.date) return b.date.localeCompare(a.date);
+        return (b.created_at || '').localeCompare(a.created_at || '');
+      });
     return (sorted[0] && sorted[0].month) || 'pregnancy_month_9';
   }
 
@@ -641,14 +752,44 @@
 
   els.bagCloseBtn.addEventListener('click', closeBagModal);
   els.bagDoneBtn.addEventListener('click', closeBagModal);
-  els.bagModal.addEventListener('click', (e) => {
-    if (e.target === els.bagModal) closeBagModal();
-  });
+  els.bagModal.addEventListener('click', (e) => { if (e.target === els.bagModal) closeBagModal(); });
+
+  /* ============================================================
+     Dashboard click handlers (checklist card + activity strip)
+     ============================================================ */
 
   els.dashboard.addEventListener('click', (e) => {
     const bagCard = e.target.closest('[data-open-bag="1"]');
-    if (bagCard) openBagModal();
+    if (bagCard) {
+      openBagModal();
+      return;
+    }
+
+    const actChip = e.target.closest('[data-activity-record-id]');
+    if (actChip) {
+      const id = actChip.dataset.activityRecordId;
+      const rec = findRecordById(id);
+      if (!rec) return;
+      if (actChip.dataset.activityHasImage === '1') {
+        openRecordImageLightbox(id, null);
+      } else {
+        // Try to scroll to the record card if it's on the current page
+        const card = els.recordsList.querySelector(`.rec-row[data-record-id="${CSS.escape(id)}"]`);
+        if (card) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          card.classList.add('rec-highlight');
+          setTimeout(() => card.classList.remove('rec-highlight'), 1400);
+        } else {
+          // Not on current page — jump to page 1 with search set to the record type + date
+          const meta = humanTypeMeta(rec.type);
+          setRecordsFilter({ search: formatDate(rec.date), page: 1 });
+          els.recordsSearch.value = formatDate(rec.date);
+          renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
+        }
+      }
+    }
   });
+
   els.dashboard.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const bagCard = e.target.closest('[data-open-bag="1"]');
@@ -659,19 +800,23 @@
   });
 
   /* ============================================================
-     Refresh all UI after any data change
+     Refresh all UI
      ============================================================ */
 
   function refreshAllUi() {
     renderDashboard(allRecords, els.dashboard);
 
     buildTypeFilterOptions(els.recordsTypeFilter, allRecords, false);
+    buildAuthorFilterOptions(els.recordsAuthorFilter, allRecords);
     buildTypeFilterOptions(els.carouselTypeFilter, allRecords, true);
 
     renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
 
     if (els.recordsTypeFilter.value !== recordsState.filterType) {
       els.recordsTypeFilter.value = recordsState.filterType;
+    }
+    if (els.recordsAuthorFilter.value !== recordsState.authorFilter) {
+      els.recordsAuthorFilter.value = recordsState.authorFilter;
     }
     if (els.recordsRangeFilter.value !== recordsState.rangeFilter) {
       els.recordsRangeFilter.value = recordsState.rangeFilter;
@@ -680,7 +825,7 @@
       els.recordsSearch.value = recordsState.search;
     }
 
-    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers());
+    renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
 
     if (window.quickFeatures) {
       window.quickFeatures.renderAllQuickFeatures(allRecords, els.dashboard);
@@ -735,6 +880,7 @@
         type,
         data,
         note: els.recNote.value.trim(),
+        comments: [],
         by: role,
         created_at: new Date().toISOString()
       };

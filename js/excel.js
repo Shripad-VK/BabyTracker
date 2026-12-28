@@ -1,7 +1,7 @@
-// js/excel.js — v2 (options + Drive links + printable summary)
+// js/excel.js — v3 (adds Comments column)
 function exportToExcel(records, options) {
   options = options || {};
-  const includeLinks = options.includeLinks !== false; // default true
+  const includeLinks = options.includeLinks !== false;
 
   if (!records || !records.length) {
     alert('No records to export.');
@@ -10,7 +10,6 @@ function exportToExcel(records, options) {
 
   const wb = XLSX.utils.book_new();
 
-  // ---------- Summary sheet ----------
   const byMonth = {};
   const byType = {};
   records.forEach(r => {
@@ -45,7 +44,6 @@ function exportToExcel(records, options) {
   wsSummary['!cols'] = [{ wch: 38 }, { wch: 38 }];
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Summary');
 
-  // ---------- Per-month sheets ----------
   Object.keys(byMonth).sort().forEach(month => {
     const monthRecords = [...byMonth[month]].sort((a, b) => {
       if (a.date !== b.date) return a.date.localeCompare(b.date);
@@ -61,11 +59,16 @@ function exportToExcel(records, options) {
         details.push(`${lbl}: ${val}`);
       });
 
+      const commentsTxt = (Array.isArray(r.comments) ? r.comments : [])
+        .map(c => `${roleAvatar(c.by).label}: ${c.text}`)
+        .join(' | ');
+
       const row = {
         'Date': formatDate(r.date),
         'Type': RECORD_TYPES[r.type] ? RECORD_TYPES[r.type].label : r.type,
         'Details': details.join(' | '),
         'Note': r.note || '',
+        'Comments': commentsTxt,
         'By': r.by || '',
         'Created At': formatDateTime(r.created_at)
       };
@@ -78,7 +81,7 @@ function exportToExcel(records, options) {
       return row;
     });
 
-    const headers = ['Date', 'Type', 'Details', 'Note', 'By', 'Created At'];
+    const headers = ['Date', 'Type', 'Details', 'Note', 'Comments', 'By', 'Created At'];
     if (includeLinks) headers.push('Image Link');
 
     const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
@@ -86,8 +89,9 @@ function exportToExcel(records, options) {
     ws['!cols'] = [
       { wch: 12 },
       { wch: 28 },
-      { wch: 60 },
-      { wch: 30 },
+      { wch: 55 },
+      { wch: 28 },
+      { wch: 45 },
       { wch: 12 },
       { wch: 22 },
       ...(includeLinks ? [{ wch: 60 }] : [])
@@ -108,13 +112,8 @@ function exportToExcel(records, options) {
   XLSX.writeFile(wb, `baby_tracker_${d}-${mo}-${y}.xlsx`);
 }
 
-/* ============================================================
-   Printable one-page PDF summary (last 30 days)
-   ============================================================ */
-
 function buildPdfSummaryHtml(records) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
   const cutoff = new Date(today);
   cutoff.setDate(today.getDate() - 29);
 
@@ -130,16 +129,13 @@ function buildPdfSummaryHtml(records) {
   });
 
   const stats = computeDashboard(records || []);
-  const birthCard = buildBirthCardText(stats.birthInfo);
 
   const rowsHtml = inRange.map(r => {
     const meta = humanTypeMeta(r.type);
     const human = buildHumanSummary(r);
     const who = roleAvatar(r.by);
     const note = (r.note || '').trim();
-    const summary = note && (r.type === 'ultrasound' || r.type === 'checkup')
-      ? note
-      : human.summary;
+    const summary = note && (r.type === 'ultrasound' || r.type === 'checkup') ? note : human.summary;
     const details = human.details || '';
     return `
       <tr>
@@ -166,11 +162,6 @@ function buildPdfSummaryHtml(records) {
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1a2233; margin: 0; padding: 0; }
   h1 { font-size: 20pt; margin: 0 0 4pt; }
   .sub { color: #5b6b85; font-size: 10pt; margin-bottom: 12pt; }
-  .stats { display: flex; flex-wrap: wrap; gap: 8pt; margin-bottom: 14pt; }
-  .stat { border: 1px solid #d7dfeb; border-radius: 8pt; padding: 8pt 10pt; min-width: 120pt; }
-  .stat-label { font-size: 8pt; letter-spacing: .06em; text-transform: uppercase; color: #7b8aa3; font-weight: 700; }
-  .stat-val { font-size: 13pt; font-weight: 800; margin-top: 2pt; }
-  .stat-sub { font-size: 9pt; color: #5b6b85; margin-top: 1pt; }
   table { width: 100%; border-collapse: collapse; font-size: 10pt; }
   th { text-align: left; font-size: 8pt; letter-spacing: .06em; text-transform: uppercase; color: #7b8aa3; border-bottom: 1.5px solid #d7dfeb; padding: 6pt 4pt; }
   td { border-bottom: 1px solid #eef2f9; padding: 6pt 4pt; vertical-align: top; }
@@ -187,46 +178,13 @@ function buildPdfSummaryHtml(records) {
 <body>
   <h1>Baby Tracker — Last 30 Days</h1>
   <div class="sub">Generated ${escapeHtml(formatDateTime(new Date().toISOString()))}</div>
-
-  <div class="stats">
-    <div class="stat">
-      <div class="stat-label">Current Stage</div>
-      <div class="stat-val">${escapeHtml(stats.currentMonthLabel || '—')}</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">Total Records</div>
-      <div class="stat-val">${stats.total}</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">Latest Weight</div>
-      <div class="stat-val">${stats.latestWeight ? escapeHtml(String(stats.latestWeight.data.kg)) + ' kg' : '—'}</div>
-      <div class="stat-sub">${stats.latestWeight ? formatDate(stats.latestWeight.date) : ''}</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">Latest BP</div>
-      <div class="stat-val">${stats.latestBP ? escapeHtml(String(stats.latestBP.data.systolic || '?')) + '/' + escapeHtml(String(stats.latestBP.data.diastolic || '?')) : '—'}</div>
-      <div class="stat-sub">${stats.latestBP ? formatDate(stats.latestBP.date) : ''}</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">${escapeHtml(birthCard.label)}</div>
-      <div class="stat-val">${escapeHtml(birthCard.value)}</div>
-      <div class="stat-sub">${escapeHtml(birthCard.sub)}</div>
-    </div>
-  </div>
-
   ${inRange.length ? `
   <table>
     <thead>
-      <tr>
-        <th>Date</th>
-        <th>Type</th>
-        <th>Summary</th>
-        <th>By</th>
-      </tr>
+      <tr><th>Date</th><th>Type</th><th>Summary</th><th>By</th></tr>
     </thead>
     <tbody>${rowsHtml}</tbody>
   </table>` : `<p class="sub">No records in the last 30 days.</p>`}
-
   <div class="footer">Baby Tracker — family-only, generated from Google Drive data</div>
 </body>
 </html>`;
@@ -243,9 +201,6 @@ function printPdfSummary(records) {
   w.document.write(html);
   w.document.close();
   setTimeout(() => {
-    try {
-      w.focus();
-      w.print();
-    } catch (e) { /* noop */ }
+    try { w.focus(); w.print(); } catch (e) { /* noop */ }
   }, 400);
 }

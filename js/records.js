@@ -1,5 +1,5 @@
-// js/records.js — v18 (Hospital Bag before birth → To-Do / Shopping after birth)
-console.log('[records.js] v18 loaded — smart checklist (Hospital Bag → To-Do after birth)');
+// js/records.js — v19 (role permissions, author filter, comments, activity strip)
+console.log('[records.js] v19 loaded — permissions + comments + activity + author filter');
 
 const RECORD_TYPES = {
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -143,6 +143,19 @@ const POSTPARTUM_MONTHS = [
 ];
 
 /* ============================================================
+   Permissions (soft)
+   ============================================================ */
+
+function canEditRecords(role) {
+  const r = String(role || '').toLowerCase();
+  return r === 'mother' || r === 'father';
+}
+
+function canDeleteRecords(role) {
+  return canEditRecords(role);
+}
+
+/* ============================================================
    Date / Time Formatters
    ============================================================ */
 
@@ -216,6 +229,22 @@ function formatDateTime(iso) {
   h = h % 12;
   if (h === 0) h = 12;
   return `${day}-${month}-${year} ${pad2(h)}:${min} ${ampm}`;
+}
+
+function formatRelativeAgo(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const diffSec = Math.round((Date.now() - d.getTime()) / 1000);
+  if (diffSec < 60) return 'just now';
+  const m = Math.floor(diffSec / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const days = Math.floor(h / 24);
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days}d ago`;
+  return formatDate(iso.slice(0, 10));
 }
 
 function todayISO() {
@@ -297,6 +326,46 @@ function buildTypeFilterOptions(selectEl, records, onlyWithImages) {
     const o = document.createElement('option');
     o.value = typeKey;
     o.textContent = RECORD_TYPES[typeKey] ? RECORD_TYPES[typeKey].label : typeKey;
+    selectEl.appendChild(o);
+  });
+
+  if (Array.from(selectEl.options).some(o => o.value === currentVal)) {
+    selectEl.value = currentVal;
+  } else {
+    selectEl.value = 'all';
+  }
+}
+
+function buildAuthorFilterOptions(selectEl, records) {
+  if (!selectEl) return;
+  const currentVal = selectEl.value || 'all';
+  const present = new Set();
+  (records || []).forEach(r => {
+    if (!r || !r.by) return;
+    if (r.type === 'hospital_bag' || r.type === 'todo_checklist') return;
+    present.add(String(r.by).toLowerCase());
+  });
+
+  const order = ['mother','father','grandma','grandpa','aunt','uncle','other'];
+  const sorted = Array.from(present).sort((a, b) => {
+    const ia = order.indexOf(a);
+    const ib = order.indexOf(b);
+    if (ia === -1 && ib === -1) return a.localeCompare(b);
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    return ia - ib;
+  });
+
+  selectEl.innerHTML = '';
+  const allOpt = document.createElement('option');
+  allOpt.value = 'all';
+  allOpt.textContent = 'All authors';
+  selectEl.appendChild(allOpt);
+
+  sorted.forEach(roleKey => {
+    const o = document.createElement('option');
+    o.value = roleKey;
+    o.textContent = roleAvatar(roleKey).label;
     selectEl.appendChild(o);
   });
 
@@ -542,10 +611,7 @@ function buildHumanSummary(r) {
       const items = Array.isArray(d.items) ? d.items : [];
       const packed = items.filter(i => i && i.packed).length;
       const word = r.type === 'hospital_bag' ? 'packed' : 'done';
-      return {
-        summary: `${packed} / ${items.length} ${word}`,
-        details: ''
-      };
+      return { summary: `${packed} / ${items.length} ${word}`, details: '' };
     }
     default: {
       const parts = Object.entries(d)
@@ -575,12 +641,16 @@ function roleAvatar(role) {
   return map[r] || { label: capitalize(role || 'Family'), short: '?', color: '#64748b' };
 }
 
-function buildRecordItemHtml(r) {
+function buildRecordItemHtml(r, opts) {
+  opts = opts || {};
+  const canEdit = opts.canEdit !== false;
   const meta = humanTypeMeta(r.type);
   const human = buildHumanSummary(r);
   const who = roleAvatar(r.by);
   const hasImage = r.data && r.data.image_file_id;
   const note = (r.note || '').trim();
+  const comments = Array.isArray(r.comments) ? r.comments : [];
+  const commentCount = comments.length;
 
   let summaryLine = human.summary;
 
@@ -598,6 +668,27 @@ function buildRecordItemHtml(r) {
     ? `<button type="button" class="rec-view-photo" data-record-id="${escapeHtml(r.id)}" aria-label="View attached photo">📎 View Photo</button>`
     : '';
 
+  const commentBtn = `<button type="button" class="rec-action rec-comment" data-action="comments" data-record-id="${escapeHtml(r.id)}" aria-label="Comments">💬 ${commentCount > 0 ? commentCount : 'Comment'}</button>`;
+
+  const editBtn = canEdit
+    ? `<button type="button" class="rec-action rec-edit" data-action="edit" data-record-id="${escapeHtml(r.id)}" aria-label="Edit record">✏️ Edit</button>`
+    : '';
+  const delBtn = canEdit
+    ? `<button type="button" class="rec-action rec-delete" data-action="delete" data-record-id="${escapeHtml(r.id)}" aria-label="Delete record">🗑️</button>`
+    : '';
+
+  let commentPreviewHtml = '';
+  if (commentCount > 0) {
+    const last = comments[comments.length - 1];
+    const whoC = roleAvatar(last.by);
+    commentPreviewHtml = `
+      <div class="rec-comment-preview">
+        <span class="rec-comment-who" style="color:${whoC.color}">${escapeHtml(whoC.label)}:</span>
+        ${escapeHtml(last.text || '')}
+      </div>
+    `;
+  }
+
   const dateHuman = r.type === 'appointment' ? formatDateHumanFuture(r.date) : formatDateHuman(r.date);
 
   return `
@@ -611,15 +702,17 @@ function buildRecordItemHtml(r) {
         <div class="rec-summary">${escapeHtml(summaryLine)}</div>
         ${detailPieces.length ? `<div class="rec-details">${detailPieces.map(escapeHtml).join(' · ')}</div>` : ''}
         ${showNoteBelow ? `<div class="rec-note">${escapeHtml(note)}</div>` : ''}
+        ${commentPreviewHtml}
         <div class="rec-foot">
           <span class="rec-author">
             <span class="rec-avatar" style="background:${who.color}">${escapeHtml(who.short)}</span>
             ${escapeHtml(who.label)}
           </span>
           ${photoBtn}
+          ${commentBtn}
           <span class="rec-spacer"></span>
-          <button type="button" class="rec-action rec-edit" data-action="edit" data-record-id="${escapeHtml(r.id)}" aria-label="Edit record">✏️ Edit</button>
-          <button type="button" class="rec-action rec-delete" data-action="delete" data-record-id="${escapeHtml(r.id)}" aria-label="Delete record">🗑️</button>
+          ${editBtn}
+          ${delBtn}
         </div>
       </div>
     </div>
@@ -700,7 +793,7 @@ function attachRecordImageClickHandler(container) {
 }
 
 /* ============================================================
-   Edit / Delete action handler
+   Record actions (edit / delete / comments)
    ============================================================ */
 
 function attachRecordActions(container, handlers) {
@@ -722,11 +815,18 @@ function attachRecordActions(container, handlers) {
       if (rec && handlers && handlers.onDelete) handlers.onDelete(rec);
       return;
     }
+    const commentBtn = e.target.closest('[data-action="comments"]');
+    if (commentBtn) {
+      e.stopPropagation();
+      const rec = findRecordById(commentBtn.dataset.recordId);
+      if (rec && handlers && handlers.onComments) handlers.onComments(rec);
+      return;
+    }
   });
 }
 
 /* ============================================================
-   Records list (paginated + type + date-range + search filters)
+   Records list (paginated + type + author + date-range + search)
    ============================================================ */
 
 const RECORDS_PER_PAGE = 10;
@@ -734,12 +834,14 @@ const RECORDS_PER_PAGE = 10;
 const recordsState = {
   page: 1,
   filterType: 'all',
+  authorFilter: 'all',
   rangeFilter: 'all',
   search: ''
 };
 
 function setRecordsFilter(partial) {
   if (partial.filterType !== undefined) recordsState.filterType = partial.filterType;
+  if (partial.authorFilter !== undefined) recordsState.authorFilter = partial.authorFilter;
   if (partial.rangeFilter !== undefined) recordsState.rangeFilter = partial.rangeFilter;
   if (partial.search !== undefined) recordsState.search = partial.search;
   recordsState.page = 1;
@@ -769,6 +871,10 @@ function searchFilterRecord(r, query) {
   const who = roleAvatar(r.by);
   const human = buildHumanSummary(r);
 
+  const commentText = (Array.isArray(r.comments) ? r.comments : [])
+    .map(c => c && c.text ? c.text : '')
+    .join(' ');
+
   const haystack = [
     meta.title,
     (RECORD_TYPES[r.type] && RECORD_TYPES[r.type].label) || '',
@@ -778,6 +884,7 @@ function searchFilterRecord(r, query) {
     r.note || '',
     human.summary || '',
     human.details || '',
+    commentText,
     formatDate(r.date),
     formatDateHuman(r.date)
   ].join(' ').toLowerCase();
@@ -785,11 +892,14 @@ function searchFilterRecord(r, query) {
   return haystack.includes(q);
 }
 
-function filterAndSortRecords(records, filterType, rangeFilter, search) {
+function filterAndSortRecords(records, filterType, rangeFilter, search, authorFilter) {
   let list = (records || []).filter(r => r && r.type !== 'hospital_bag' && r.type !== 'todo_checklist');
 
   if (filterType && filterType !== 'all') {
     list = list.filter(r => r.type === filterType);
+  }
+  if (authorFilter && authorFilter !== 'all') {
+    list = list.filter(r => String(r.by || '').toLowerCase() === authorFilter);
   }
   if (rangeFilter && rangeFilter !== 'all') {
     list = list.filter(r => dateRangeFilterRecord(r, rangeFilter));
@@ -809,18 +919,20 @@ function getFilteredRecords(records) {
     records,
     recordsState.filterType,
     recordsState.rangeFilter,
-    recordsState.search
+    recordsState.search,
+    recordsState.authorFilter
   );
 }
 
-function renderRecordsPaged(records, container, pagerContainer, onPageChange, actionHandlers) {
+function renderRecordsPaged(records, container, pagerContainer, onPageChange, actionHandlers, viewerRole) {
   rebuildRecordImageLookup(records);
 
   const filtered = filterAndSortRecords(
     records,
     recordsState.filterType,
     recordsState.rangeFilter,
-    recordsState.search
+    recordsState.search,
+    recordsState.authorFilter
   );
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / RECORDS_PER_PAGE));
@@ -834,6 +946,7 @@ function renderRecordsPaged(records, container, pagerContainer, onPageChange, ac
     return;
   }
 
+  const canEdit = canEditRecords(viewerRole);
   const start = (recordsState.page - 1) * RECORDS_PER_PAGE;
   const pageItems = filtered.slice(start, start + RECORDS_PER_PAGE);
 
@@ -841,7 +954,7 @@ function renderRecordsPaged(records, container, pagerContainer, onPageChange, ac
   pageItems.forEach(r => {
     const div = document.createElement('div');
     div.className = 'record rec-card';
-    div.innerHTML = buildRecordItemHtml(r);
+    div.innerHTML = buildRecordItemHtml(r, { canEdit });
     container.appendChild(div);
   });
 
@@ -861,21 +974,21 @@ function renderRecordsPaged(records, container, pagerContainer, onPageChange, ac
     if (recordsState.page > 1) {
       recordsState.page -= 1;
       if (onPageChange) onPageChange();
-      renderRecordsPaged(records, container, pagerContainer, onPageChange, actionHandlers);
+      renderRecordsPaged(records, container, pagerContainer, onPageChange, actionHandlers, viewerRole);
     }
   });
   pagerContainer.querySelector('[data-page="next"]').addEventListener('click', () => {
     if (recordsState.page < totalPages) {
       recordsState.page += 1;
       if (onPageChange) onPageChange();
-      renderRecordsPaged(records, container, pagerContainer, onPageChange, actionHandlers);
+      renderRecordsPaged(records, container, pagerContainer, onPageChange, actionHandlers, viewerRole);
     }
   });
 }
 
 function renderRecords(records, container) {
   rebuildRecordImageLookup(records);
-  const filtered = filterAndSortRecords(records, 'all', 'all', '');
+  const filtered = filterAndSortRecords(records, 'all', 'all', '', 'all');
   if (!filtered.length) {
     container.innerHTML = '<p class="muted">No records yet.</p>';
     return;
@@ -884,14 +997,14 @@ function renderRecords(records, container) {
   filtered.forEach(r => {
     const div = document.createElement('div');
     div.className = 'record rec-card';
-    div.innerHTML = buildRecordItemHtml(r);
+    div.innerHTML = buildRecordItemHtml(r, { canEdit: true });
     container.appendChild(div);
   });
   attachRecordImageClickHandler(container);
 }
 
 /* ============================================================
-   Birth info (Expected Delivery Date → actual Birth Date)
+   Birth info
    ============================================================ */
 
 function computeBirthInfo(records) {
@@ -956,7 +1069,7 @@ function computeBirthInfo(records) {
 }
 
 /* ============================================================
-   Upcoming doctor appointment
+   Upcoming appointment
    ============================================================ */
 
 function parseAppointmentDateTime(r) {
@@ -974,7 +1087,6 @@ function parseAppointmentDateTime(r) {
 
 function computeUpcomingAppointment(records) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
-
   const list = [];
   (records || []).forEach(r => {
     if (r.type !== 'appointment') return;
@@ -983,12 +1095,10 @@ function computeUpcomingAppointment(records) {
     if (dt < today) return;
     list.push({ record: r, dt });
   });
-
   if (!list.length) return null;
   list.sort((a, b) => a.dt - b.dt);
   const nearest = list[0];
   const daysUntil = Math.round((new Date(nearest.dt.getFullYear(), nearest.dt.getMonth(), nearest.dt.getDate()) - today) / 86400000);
-
   return {
     record: nearest.record,
     dateIso: nearest.record.date,
@@ -998,9 +1108,7 @@ function computeUpcomingAppointment(records) {
 }
 
 function buildUpcomingAppointmentCard(appt) {
-  if (!appt) {
-    return { label: 'Upcoming Appointment', value: '—', sub: 'No upcoming appointment' };
-  }
+  if (!appt) return { label: 'Upcoming Appointment', value: '—', sub: 'No upcoming appointment' };
   const r = appt.record;
   const d = r.data || {};
   const dateStr = formatDate(appt.dateIso);
@@ -1011,11 +1119,7 @@ function buildUpcomingAppointmentCard(appt) {
   const subParts = [];
   if (d.doctor) subParts.push(`Dr. ${d.doctor}`);
   if (d.hospital) subParts.push(d.hospital);
-  const whenTxt = appt.daysUntil === 0
-    ? 'Today'
-    : appt.daysUntil === 1
-      ? 'Tomorrow'
-      : `in ${appt.daysUntil} days`;
+  const whenTxt = appt.daysUntil === 0 ? 'Today' : appt.daysUntil === 1 ? 'Tomorrow' : `in ${appt.daysUntil} days`;
 
   const line2Parts = [];
   if (d.patient) line2Parts.push(`For ${d.patient}`);
@@ -1026,15 +1130,11 @@ function buildUpcomingAppointmentCard(appt) {
   if (subParts.length) sub = `${subParts.join(' · ')} · ${whenTxt}`;
   if (secondLine) sub = `${sub} · ${secondLine}`;
 
-  return {
-    label: 'Upcoming Appointment',
-    value: valueParts.join(' · '),
-    sub
-  };
+  return { label: 'Upcoming Appointment', value: valueParts.join(' · '), sub };
 }
 
 /* ============================================================
-   Smart Checklist: Hospital Bag before birth → To-Do / Shopping after birth
+   Smart Checklist
    ============================================================ */
 
 function isBabyDelivered(records) {
@@ -1058,13 +1158,7 @@ function computeChecklist(records) {
     const packed = items.filter(i => i.packed).length;
     const total = items.length;
     return {
-      mode,
-      recordType,
-      hasRecord: true,
-      recordId: rec.id,
-      items,
-      packed,
-      total,
+      mode, recordType, hasRecord: true, recordId: rec.id, items, packed, total,
       allPacked: total > 0 && packed === total,
       nextApptDate: nextAppt ? nextAppt.dateIso : '',
       word: delivered ? 'done' : 'packed'
@@ -1073,13 +1167,7 @@ function computeChecklist(records) {
 
   const items = defaultItems.map(name => ({ name, packed: false }));
   return {
-    mode,
-    recordType,
-    hasRecord: false,
-    recordId: '',
-    items,
-    packed: 0,
-    total: items.length,
+    mode, recordType, hasRecord: false, recordId: '', items, packed: 0, total: items.length,
     allPacked: false,
     nextApptDate: nextAppt ? nextAppt.dateIso : '',
     word: delivered ? 'done' : 'packed'
@@ -1087,22 +1175,14 @@ function computeChecklist(records) {
 }
 
 function buildChecklistCard(info) {
-  if (!info) {
-    return { label: 'Hospital Bag', value: '—', sub: 'Tap to set up' };
-  }
+  if (!info) return { label: 'Hospital Bag', value: '—', sub: 'Tap to set up' };
   const isTodo = info.mode === 'todo';
   const label = isTodo ? 'To-Do / Shopping' : 'Hospital Bag';
-  const word = info.word; // done or packed
   const { packed, total, allPacked, nextApptDate, hasRecord } = info;
 
   if (!hasRecord) {
-    return {
-      label,
-      value: `0 / ${total}`,
-      sub: isTodo ? 'Tap to open checklist' : 'Tap to open checklist'
-    };
+    return { label, value: `0 / ${total}`, sub: 'Tap to open checklist' };
   }
-
   const left = total - packed;
   const nextStr = (!isTodo && nextApptDate) ? ` · Next visit ${formatDate(nextApptDate)}` : '';
 
@@ -1113,12 +1193,44 @@ function buildChecklistCard(info) {
       sub: isTodo ? `All done ✅${nextStr}` : `All packed ✅${nextStr}`
     };
   }
+  return { label, value: `${packed} / ${total}`, sub: `${left} left${nextStr}` };
+}
 
-  return {
-    label,
-    value: `${packed} / ${total}`,
-    sub: `${left} left${nextStr}`
-  };
+/* ============================================================
+   Activity strip (recent 5 records by created_at)
+   ============================================================ */
+
+function buildActivityStrip(records) {
+  const list = (records || [])
+    .filter(r => r && r.type !== 'hospital_bag' && r.type !== 'todo_checklist' && r.created_at)
+    .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
+    .slice(0, 5);
+
+  if (!list.length) return '';
+
+  const items = list.map(r => {
+    const meta = humanTypeMeta(r.type);
+    const who = roleAvatar(r.by);
+    const ago = formatRelativeAgo(r.created_at);
+    const hasImage = r.data && r.data.image_file_id;
+    return `
+      <button type="button" class="activity-chip" data-activity-record-id="${escapeHtml(r.id)}" ${hasImage ? 'data-activity-has-image="1"' : ''}>
+        <span class="activity-icon">${meta.icon}</span>
+        <span class="activity-text">
+          <b style="color:${who.color}">${escapeHtml(who.label)}</b>
+          ${escapeHtml(meta.title)}
+        </span>
+        <span class="activity-ago">${escapeHtml(ago)}</span>
+      </button>
+    `;
+  }).join('');
+
+  return `
+    <div class="activity-strip" id="activityStrip">
+      <div class="activity-title">Recent Activity</div>
+      <div class="activity-chips">${items}</div>
+    </div>
+  `;
 }
 
 /* ============================================================
@@ -1200,24 +1312,16 @@ function computeDashboard(records) {
 
 function monthLabel(monthKey) {
   if (!monthKey) return '—';
-  if (monthKey.startsWith('pregnancy_month_')) {
-    return 'Pregnancy — Month ' + monthKey.split('_').pop();
-  }
-  if (monthKey.startsWith('postpartum_month_')) {
-    return 'Postpartum — Month ' + monthKey.split('_').pop();
-  }
+  if (monthKey.startsWith('pregnancy_month_')) return 'Pregnancy — Month ' + monthKey.split('_').pop();
+  if (monthKey.startsWith('postpartum_month_')) return 'Postpartum — Month ' + monthKey.split('_').pop();
   return monthKey;
 }
 
 function renderDashboard(records, container) {
   const s = computeDashboard(records);
 
-  const weightVal = s.latestWeight
-    ? `${escapeHtml(String(s.latestWeight.data.kg))} kg`
-    : '—';
-  const weightSub = s.latestWeight
-    ? formatDate(s.latestWeight.date)
-    : 'No records yet';
+  const weightVal = s.latestWeight ? `${escapeHtml(String(s.latestWeight.data.kg))} kg` : '—';
+  const weightSub = s.latestWeight ? formatDate(s.latestWeight.date) : 'No records yet';
 
   const bpVal = s.latestBP
     ? `${escapeHtml(String(s.latestBP.data.systolic || '?'))}/${escapeHtml(String(s.latestBP.data.diastolic || '?'))}`
@@ -1227,9 +1331,7 @@ function renderDashboard(records, container) {
   const apptCard = buildUpcomingAppointmentCard(s.upcomingAppointment);
   const checklistCard = buildChecklistCard(s.checklist);
 
-  const topTypes = Object.entries(s.typeCounts)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 6);
+  const topTypes = Object.entries(s.typeCounts).sort((a, b) => b[1] - a[1]).slice(0, 6);
   const chipsHtml = topTypes.length
     ? topTypes.map(([k, v]) => {
         const label = RECORD_TYPES[k] ? RECORD_TYPES[k].label : k;
@@ -1240,10 +1342,12 @@ function renderDashboard(records, container) {
   const pct = s.checklist && s.checklist.total
     ? Math.round((s.checklist.packed / s.checklist.total) * 100)
     : 0;
-
   const mode = s.checklist ? s.checklist.mode : 'hospital_bag';
 
+  const activityHtml = buildActivityStrip(records);
+
   container.innerHTML = `
+    ${activityHtml}
     <div class="dash-grid">
       <div class="dash-stat">
         <div class="dash-label">Current Stage</div>
@@ -1299,9 +1403,7 @@ const carouselState = {
 
 function collectImageRecords(records, filterType) {
   let list = (records || []).filter(r => r.data && r.data.image_file_id);
-  if (filterType && filterType !== 'all') {
-    list = list.filter(r => r.type === filterType);
-  }
+  if (filterType && filterType !== 'all') list = list.filter(r => r.type === filterType);
   return list.sort((a, b) => {
     if (a.date !== b.date) return b.date.localeCompare(a.date);
     return (b.created_at || '').localeCompare(a.created_at || '');
@@ -1379,12 +1481,9 @@ function updateCarouselSlide(container) {
     ${cap.text ? `<div class="carousel-caption-text">${escapeHtml(cap.text)}</div>` : ''}
   `;
   counter.textContent = `${idx + 1} / ${slides.length}`;
-
   dots.forEach((d, i) => d.classList.toggle('active', i === idx));
-
   imgEl.src = slide.blobUrl;
   imgEl.alt = cap.text;
-
   imgEl.onclick = () => openLightbox(slide.record, slide.blobUrl);
 }
 
@@ -1475,9 +1574,7 @@ function ensureLightbox() {
   btnIn.addEventListener('click', (e) => { e.stopPropagation(); lightboxZoomIn(lb); });
   btnPct.addEventListener('click', (e) => { e.stopPropagation(); lightboxZoomReset(lb); });
 
-  lb.addEventListener('click', (e) => {
-    if (e.target === lb) closeLightbox();
-  });
+  lb.addEventListener('click', (e) => { if (e.target === lb) closeLightbox(); });
   lb.querySelector('.lightbox-close').addEventListener('click', closeLightbox);
 
   document.addEventListener('keydown', (e) => {
@@ -1590,10 +1687,7 @@ function closeLightbox() {
 async function renderCarousel(records, container, filterType) {
   const card = document.getElementById('carouselCard');
 
-  if (filterType !== undefined) {
-    carouselState.filterType = filterType;
-  }
-
+  if (filterType !== undefined) carouselState.filterType = filterType;
   const recs = collectImageRecords(records, carouselState.filterType);
 
   stopCarouselAutoplay();
