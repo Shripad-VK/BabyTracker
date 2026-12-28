@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#6366f1">
 <title>Baby Tracker</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236366f1'/%3E%3Cstop offset='1' stop-color='%23ec4899'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ccircle cx='32' cy='26' r='10' fill='%23fff'/%3E%3Cpath d='M14 52c0-10 8-16 18-16s18 6 18 16' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css?v=19">
+<link rel="stylesheet" href="css/style.css?v=20">
 </head>
 <body class="app-page">
   <header class="topbar">
@@ -107,6 +107,12 @@
             </select>
           </label>
           <label class="filter-control">
+            <span class="filter-label">Who</span>
+            <select id="recordsAuthorFilter">
+              <option value="all">All authors</option>
+            </select>
+          </label>
+          <label class="filter-control">
             <span class="filter-label">When</span>
             <select id="recordsRangeFilter">
               <option value="all">All time</option>
@@ -191,7 +197,7 @@
           <span class="export-opt-title">Export scope</span>
           <select id="exportScope">
             <option value="all">All records</option>
-            <option value="filtered">Only current filter (type + date)</option>
+            <option value="filtered">Only current filter (type + author + date)</option>
           </select>
         </label>
         <label class="export-check">
@@ -211,7 +217,7 @@
     </div>
   </div>
 
-  <!-- Checklist modal (Hospital Bag before birth, To-Do / Shopping after birth) -->
+  <!-- Checklist modal -->
   <div id="bagModal" class="camera-modal" style="display:none;" role="dialog" aria-modal="true" aria-label="Checklist">
     <div class="camera-dialog bag-dialog">
       <div class="camera-header">
@@ -235,12 +241,31 @@
     </div>
   </div>
 
+  <!-- Comments modal -->
+  <div id="commentsModal" class="camera-modal" style="display:none;" role="dialog" aria-modal="true" aria-label="Comments">
+    <div class="camera-dialog comments-dialog">
+      <div class="camera-header">
+        <span class="camera-title">💬 Comments</span>
+        <button type="button" id="commentsCloseBtn" class="camera-close" aria-label="Close comments">✕</button>
+      </div>
+      <div class="comments-body">
+        <div class="comments-record-summary" id="commentsRecordSummary"></div>
+        <div id="commentsThread" class="comments-thread"></div>
+        <form id="commentsForm" class="comments-form">
+          <input type="text" id="commentsInput" placeholder="Add a comment…" autocomplete="off" required>
+          <button type="submit" class="btn-save-edit" id="commentsSubmitBtn">Post</button>
+        </form>
+        <p id="commentsMsg" class="msg"></p>
+      </div>
+    </div>
+  </div>
+
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="lib/xlsx.full.min.js"></script>
   <script src="js/drive.js?v=2"></script>
-  <script src="js/records.js?v=18"></script>
+  <script src="js/records.js?v=19"></script>
   <script src="js/quick.js?v=4"></script>
-  <script src="js/excel.js?v=2"></script>
-  <script src="js/app.js?v=11"></script>
+  <script src="js/excel.js?v=3"></script>
+  <script src="js/app.js?v=12"></script>
 </body>
 </html>
