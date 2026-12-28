@@ -1,4 +1,4 @@
-// js/app.js — v9 (Hospital Bag modal + wiring)
+// js/app.js — v11 (smart checklist mode: hospital bag → to-do after birth)
 (function() {
   const role = sessionStorage.getItem('role');
   if (!role) {
@@ -46,7 +46,6 @@
     dashboard: document.getElementById('dashboard'),
     carousel: document.getElementById('carousel'),
 
-    // Edit modal
     editModal: document.getElementById('editModal'),
     editForm: document.getElementById('editForm'),
     editRecordId: document.getElementById('editRecordId'),
@@ -60,7 +59,6 @@
     editSaveBtn: document.getElementById('editSaveBtn'),
     editMsg: document.getElementById('editMsg'),
 
-    // Export modal
     exportModal: document.getElementById('exportModal'),
     exportCloseBtn: document.getElementById('exportCloseBtn'),
     exportCancelBtn: document.getElementById('exportCancelBtn'),
@@ -70,8 +68,8 @@
     exportPdfToo: document.getElementById('exportPdfToo'),
     exportMsg: document.getElementById('exportMsg'),
 
-    // Bag modal
     bagModal: document.getElementById('bagModal'),
+    bagModalTitle: document.getElementById('bagModalTitle'),
     bagCloseBtn: document.getElementById('bagCloseBtn'),
     bagDoneBtn: document.getElementById('bagDoneBtn'),
     bagResetBtn: document.getElementById('bagResetBtn'),
@@ -483,16 +481,30 @@
   });
 
   /* ============================================================
-     Hospital Bag Checklist modal
+     Smart Checklist modal (Hospital Bag → To-Do after birth)
      ============================================================ */
 
-  let bagModalItems = [];   // working copy while modal is open
+  let bagModalItems = [];
   let bagModalRecordId = '';
+  let bagModalMode = 'hospital_bag';
 
   function openBagModal() {
-    const info = computeHospitalBag(allRecords);
+    const info = computeChecklist(allRecords);
+    bagModalMode = info.mode;
     bagModalItems = info.items.map(i => ({ name: i.name, packed: !!i.packed }));
     bagModalRecordId = info.recordId || '';
+
+    if (els.bagModalTitle) {
+      els.bagModalTitle.textContent = bagModalMode === 'todo'
+        ? '✅ To-Do / Shopping Checklist'
+        : '🧳 Hospital Bag Checklist';
+    }
+    if (els.bagAddInput) {
+      els.bagAddInput.placeholder = bagModalMode === 'todo'
+        ? 'Add another item to buy / do…'
+        : 'Add another item…';
+    }
+
     els.bagMsg.textContent = '';
     els.bagMsg.classList.remove('error');
     renderBagModalItems();
@@ -508,7 +520,8 @@
   function renderBagModalItems() {
     const total = bagModalItems.length;
     const packed = bagModalItems.filter(i => i.packed).length;
-    els.bagProgressLine.textContent = `${packed} / ${total} packed`;
+    const word = bagModalMode === 'todo' ? 'done' : 'packed';
+    els.bagProgressLine.textContent = `${packed} / ${total} ${word}`;
     els.bagProgressFill.style.width = total ? `${Math.round((packed / total) * 100)}%` : '0%';
 
     if (!total) {
@@ -561,13 +574,14 @@
     try {
       const current = await readData();
       current.records = current.records || [];
-      const existingIdx = current.records.findIndex(r => r.type === 'hospital_bag');
+      const recordType = bagModalMode === 'todo' ? 'todo_checklist' : 'hospital_bag';
+      const existingIdx = current.records.findIndex(r => r.type === recordType);
 
       const record = {
         id: bagModalRecordId || (existingIdx !== -1 ? current.records[existingIdx].id : generateId()),
         date: todayISO(),
         month: quickMonthForBag(current.records),
-        type: 'hospital_bag',
+        type: recordType,
         data: {
           items: bagModalItems.map(i => ({ name: i.name, packed: !!i.packed }))
         },
@@ -591,7 +605,7 @@
       els.bagMsg.textContent = 'Saved';
       els.bagMsg.classList.remove('error');
     } catch (err) {
-      console.error('Bag save failed:', err);
+      console.error('Checklist save failed:', err);
       els.bagMsg.textContent = 'Save failed: ' + err.message;
       els.bagMsg.classList.add('error');
     }
@@ -599,7 +613,7 @@
 
   function quickMonthForBag(records) {
     if (!records || !records.length) return 'pregnancy_month_9';
-    const sorted = [...records].filter(r => r.type !== 'hospital_bag').sort((a, b) => {
+    const sorted = [...records].filter(r => r.type !== 'hospital_bag' && r.type !== 'todo_checklist').sort((a, b) => {
       if (a.date !== b.date) return b.date.localeCompare(a.date);
       return (b.created_at || '').localeCompare(a.created_at || '');
     });
@@ -617,7 +631,8 @@
   });
 
   els.bagResetBtn.addEventListener('click', async () => {
-    const ok = confirm('Reset all items to unpacked?');
+    const word = bagModalMode === 'todo' ? 'not done' : 'unpacked';
+    const ok = confirm(`Reset all items to ${word}?`);
     if (!ok) return;
     bagModalItems = bagModalItems.map(i => ({ name: i.name, packed: false }));
     renderBagModalItems();
@@ -630,7 +645,6 @@
     if (e.target === els.bagModal) closeBagModal();
   });
 
-  // Click on the Hospital Bag dashboard card opens the modal
   els.dashboard.addEventListener('click', (e) => {
     const bagCard = e.target.closest('[data-open-bag="1"]');
     if (bagCard) openBagModal();

@@ -1,5 +1,5 @@
-// js/records.js — v16 (Hospital Bag checklist dashboard card replaces Latest Scan slot)
-console.log('[records.js] v16 loaded — Hospital Bag dashboard card');
+// js/records.js — v18 (Hospital Bag before birth → To-Do / Shopping after birth)
+console.log('[records.js] v18 loaded — smart checklist (Hospital Bag → To-Do after birth)');
 
 const RECORD_TYPES = {
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -29,7 +29,6 @@ const RECORD_TYPES = {
   ultrasound: { label: 'Ultrasound / Scan', fields: [] },
   bump_photo: { label: 'Bump Photo', fields: [] },
 
-  // Postpartum
   feeding: { label: 'Feeding', fields: [
     { name: 'method', label: 'Method (breast/bottle/solid)', type: 'text' },
     { name: 'amount_ml', label: 'Amount (ml)', type: 'number' },
@@ -91,7 +90,8 @@ const RECORD_TYPES = {
     { name: 'appointment_time', label: 'Appointment Time', type: 'time' },
     { name: 'notes', label: 'Notes / Questions to ask', type: 'text' }
   ]},
-  hospital_bag: { label: 'Hospital Bag', fields: [] }
+  hospital_bag: { label: 'Hospital Bag', fields: [] },
+  todo_checklist: { label: 'To-Do / Shopping', fields: [] }
 };
 
 const DEFAULT_BAG_ITEMS = [
@@ -108,6 +108,25 @@ const DEFAULT_BAG_ITEMS = [
   "Baby feeding bottle / formula (if needed)",
   "Snacks / water bottle for partner",
   "Discharge papers & scan reports folder"
+];
+
+const DEFAULT_TODO_ITEMS = [
+  "Birth certificate registration",
+  "Aadhaar / insurance / ID documents for baby",
+  "Paediatrician first visit booked",
+  "Diapers & wipes stock (newborn size)",
+  "Baby bath tub & mild baby soap / shampoo",
+  "Baby massage oil / moisturiser",
+  "Baby nail cutter & soft brush / comb",
+  "Baby towel (2–3 soft hooded towels)",
+  "Baby clothes & swaddle stock",
+  "Cradle / cot / baby bed sheet set",
+  "Diaper bag for outings & hospital return",
+  "Paracetamol drops / saline drops (ask doctor)",
+  "Vaccination schedule noted",
+  "Feeding bottle & steriliser (if needed)",
+  "Hand sanitiser & masks for visitors",
+  "Car seat / infant carrier (when travelling)"
 ];
 
 const PREGNANCY_MONTHS = [
@@ -243,8 +262,7 @@ function buildMonthOptions(selectEl) {
 function buildTypeOptions(selectEl) {
   selectEl.innerHTML = '';
   Object.entries(RECORD_TYPES).forEach(([key, def]) => {
-    // Do not show internal-only hospital_bag type in the manual Add Record dropdown
-    if (key === 'hospital_bag') return;
+    if (key === 'hospital_bag' || key === 'todo_checklist') return;
     const o = document.createElement('option');
     o.value = key;
     o.textContent = def.label;
@@ -258,7 +276,7 @@ function buildTypeFilterOptions(selectEl, records, onlyWithImages) {
   const present = new Set();
   records.forEach(r => {
     if (!r || !r.type) return;
-    if (r.type === 'hospital_bag') return;
+    if (r.type === 'hospital_bag' || r.type === 'todo_checklist') return;
     if (onlyWithImages && !(r.data && r.data.image_file_id)) return;
     present.add(r.type);
   });
@@ -360,7 +378,8 @@ const TYPE_META = {
   milestone:      { icon: '🎉', title: 'Milestone' },
   birth_details:  { icon: '👶', title: 'Birth Details' },
   appointment:    { icon: '📅', title: 'Doctor Appointment' },
-  hospital_bag:   { icon: '🧳', title: 'Hospital Bag' }
+  hospital_bag:   { icon: '🧳', title: 'Hospital Bag' },
+  todo_checklist: { icon: '🛒', title: 'To-Do / Shopping' }
 };
 
 function humanTypeMeta(typeKey) {
@@ -518,11 +537,13 @@ function buildHumanSummary(r) {
       if (d.appointment_time) subParts.push(formatTime(d.appointment_time));
       return { summary: summaryLine, details: subParts.join(' · ') };
     }
-    case 'hospital_bag': {
+    case 'hospital_bag':
+    case 'todo_checklist': {
       const items = Array.isArray(d.items) ? d.items : [];
       const packed = items.filter(i => i && i.packed).length;
+      const word = r.type === 'hospital_bag' ? 'packed' : 'done';
       return {
-        summary: `Hospital bag — ${packed} / ${items.length} packed`,
+        summary: `${packed} / ${items.length} ${word}`,
         details: ''
       };
     }
@@ -765,7 +786,7 @@ function searchFilterRecord(r, query) {
 }
 
 function filterAndSortRecords(records, filterType, rangeFilter, search) {
-  let list = (records || []).filter(r => r && r.type !== 'hospital_bag');
+  let list = (records || []).filter(r => r && r.type !== 'hospital_bag' && r.type !== 'todo_checklist');
 
   if (filterType && filterType !== 'all') {
     list = list.filter(r => r.type === filterType);
@@ -1013,73 +1034,88 @@ function buildUpcomingAppointmentCard(appt) {
 }
 
 /* ============================================================
-   Hospital Bag checklist (dashboard card + modal data)
+   Smart Checklist: Hospital Bag before birth → To-Do / Shopping after birth
    ============================================================ */
 
-function computeHospitalBag(records) {
-  const list = records || [];
-  const bagRec = list.find(r => r.type === 'hospital_bag');
+function isBabyDelivered(records) {
+  return (records || []).some(r => r.type === 'birth_details');
+}
 
-  if (bagRec && bagRec.data && Array.isArray(bagRec.data.items)) {
-    const items = bagRec.data.items.map(i => ({
+function computeChecklist(records) {
+  const list = records || [];
+  const delivered = isBabyDelivered(list);
+  const mode = delivered ? 'todo' : 'hospital_bag';
+  const recordType = delivered ? 'todo_checklist' : 'hospital_bag';
+  const defaultItems = delivered ? DEFAULT_TODO_ITEMS : DEFAULT_BAG_ITEMS;
+  const nextAppt = computeUpcomingAppointment(list);
+
+  const rec = list.find(r => r.type === recordType);
+  if (rec && rec.data && Array.isArray(rec.data.items)) {
+    const items = rec.data.items.map(i => ({
       name: (i && i.name) ? String(i.name) : '',
       packed: !!(i && i.packed)
     })).filter(i => i.name);
     const packed = items.filter(i => i.packed).length;
     const total = items.length;
-    const nextAppt = computeUpcomingAppointment(list);
     return {
+      mode,
+      recordType,
       hasRecord: true,
-      recordId: bagRec.id,
+      recordId: rec.id,
       items,
       packed,
       total,
       allPacked: total > 0 && packed === total,
-      nextApptDate: nextAppt ? nextAppt.dateIso : ''
+      nextApptDate: nextAppt ? nextAppt.dateIso : '',
+      word: delivered ? 'done' : 'packed'
     };
   }
 
-  // No record yet → default list in memory, none packed
-  const defaultItems = DEFAULT_BAG_ITEMS.map(name => ({ name, packed: false }));
-  const nextAppt = computeUpcomingAppointment(list);
+  const items = defaultItems.map(name => ({ name, packed: false }));
   return {
+    mode,
+    recordType,
     hasRecord: false,
     recordId: '',
-    items: defaultItems,
+    items,
     packed: 0,
-    total: defaultItems.length,
+    total: items.length,
     allPacked: false,
-    nextApptDate: nextAppt ? nextAppt.dateIso : ''
+    nextApptDate: nextAppt ? nextAppt.dateIso : '',
+    word: delivered ? 'done' : 'packed'
   };
 }
 
-function buildHospitalBagCard(bag) {
-  if (!bag) {
+function buildChecklistCard(info) {
+  if (!info) {
     return { label: 'Hospital Bag', value: '—', sub: 'Tap to set up' };
   }
-  const { packed, total, allPacked, nextApptDate, hasRecord } = bag;
+  const isTodo = info.mode === 'todo';
+  const label = isTodo ? 'To-Do / Shopping' : 'Hospital Bag';
+  const word = info.word; // done or packed
+  const { packed, total, allPacked, nextApptDate, hasRecord } = info;
 
   if (!hasRecord) {
     return {
-      label: 'Hospital Bag',
+      label,
       value: `0 / ${total}`,
-      sub: 'Tap to open checklist'
+      sub: isTodo ? 'Tap to open checklist' : 'Tap to open checklist'
     };
   }
 
   const left = total - packed;
-  const nextStr = nextApptDate ? ` · Next visit ${formatDate(nextApptDate)}` : '';
+  const nextStr = (!isTodo && nextApptDate) ? ` · Next visit ${formatDate(nextApptDate)}` : '';
 
   if (allPacked) {
     return {
-      label: 'Hospital Bag',
+      label,
       value: `${packed} / ${total}`,
-      sub: `All packed ✅${nextStr}`
+      sub: isTodo ? `All done ✅${nextStr}` : `All packed ✅${nextStr}`
     };
   }
 
   return {
-    label: 'Hospital Bag',
+    label,
     value: `${packed} / ${total}`,
     sub: `${left} left${nextStr}`
   };
@@ -1102,14 +1138,14 @@ function computeDashboard(records) {
     typeCounts: {},
     birthInfo: computeBirthInfo(records),
     upcomingAppointment: computeUpcomingAppointment(records),
-    hospitalBag: computeHospitalBag(records)
+    checklist: computeChecklist(records)
   };
 
   const yesterday = yesterdayISO();
   const today = todayISO();
 
   records.forEach(r => {
-    if (r.type !== 'hospital_bag') {
+    if (r.type !== 'hospital_bag' && r.type !== 'todo_checklist') {
       stats.typeCounts[r.type] = (stats.typeCounts[r.type] || 0) + 1;
     }
 
@@ -1150,7 +1186,7 @@ function computeDashboard(records) {
 
   if (records.length) {
     const latest = [...records]
-      .filter(r => r.type !== 'hospital_bag')
+      .filter(r => r.type !== 'hospital_bag' && r.type !== 'todo_checklist')
       .sort((a, b) => {
         if (a.date !== b.date) return b.date.localeCompare(a.date);
         return (b.created_at || '').localeCompare(a.created_at || '');
@@ -1189,7 +1225,7 @@ function renderDashboard(records, container) {
   const bpSub = s.latestBP ? formatDate(s.latestBP.date) : 'No records yet';
 
   const apptCard = buildUpcomingAppointmentCard(s.upcomingAppointment);
-  const bagCard = buildHospitalBagCard(s.hospitalBag);
+  const checklistCard = buildChecklistCard(s.checklist);
 
   const topTypes = Object.entries(s.typeCounts)
     .sort((a, b) => b[1] - a[1])
@@ -1201,9 +1237,11 @@ function renderDashboard(records, container) {
       }).join('')
     : '<span class="muted">No records yet.</span>';
 
-  const bagProgressPct = s.hospitalBag && s.hospitalBag.total
-    ? Math.round((s.hospitalBag.packed / s.hospitalBag.total) * 100)
+  const pct = s.checklist && s.checklist.total
+    ? Math.round((s.checklist.packed / s.checklist.total) * 100)
     : 0;
+
+  const mode = s.checklist ? s.checklist.mode : 'hospital_bag';
 
   container.innerHTML = `
     <div class="dash-grid">
@@ -1231,11 +1269,11 @@ function renderDashboard(records, container) {
         <div class="dash-value">${s.fetalYesterday}</div>
         <div class="dash-sub">${formatDate(yesterdayISO())}</div>
       </div>
-      <div class="dash-stat dash-stat-bag" data-open-bag="1" role="button" tabindex="0" aria-label="Open Hospital Bag checklist">
-        <div class="dash-label">${escapeHtml(bagCard.label)}</div>
-        <div class="dash-value dash-value-sm">${escapeHtml(bagCard.value)}</div>
-        <div class="bag-mini-bar"><div class="bag-mini-fill" style="width:${bagProgressPct}%"></div></div>
-        <div class="dash-sub">${escapeHtml(bagCard.sub)}</div>
+      <div class="dash-stat dash-stat-bag" data-open-bag="1" data-checklist-mode="${escapeHtml(mode)}" role="button" tabindex="0" aria-label="Open ${escapeHtml(checklistCard.label)} checklist">
+        <div class="dash-label">${escapeHtml(checklistCard.label)}</div>
+        <div class="dash-value dash-value-sm">${escapeHtml(checklistCard.value)}</div>
+        <div class="bag-mini-bar"><div class="bag-mini-fill" style="width:${pct}%"></div></div>
+        <div class="dash-sub">${escapeHtml(checklistCard.sub)}</div>
       </div>
     </div>
     <div class="dash-breakdown">
