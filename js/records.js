@@ -1,5 +1,5 @@
-// js/records.js — v20 (Recent Activity limited to 4, no-scroll grid)
-console.log('[records.js] v20 loaded — Recent Activity capped at 4');
+// js/records.js — v21 (adds ID Proofs record type)
+console.log('[records.js] v21 loaded — ID Proofs record type');
 
 const RECORD_TYPES = {
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -29,6 +29,7 @@ const RECORD_TYPES = {
   ultrasound: { label: 'Ultrasound / Scan', fields: [] },
   bump_photo: { label: 'Bump Photo', fields: [] },
 
+  // Postpartum
   feeding: { label: 'Feeding', fields: [
     { name: 'method', label: 'Method (breast/bottle/solid)', type: 'text' },
     { name: 'amount_ml', label: 'Amount (ml)', type: 'number' },
@@ -89,6 +90,15 @@ const RECORD_TYPES = {
     { name: 'purpose', label: 'Purpose (Scan / Checkup / Vaccine etc.)', type: 'text' },
     { name: 'appointment_time', label: 'Appointment Time', type: 'time' },
     { name: 'notes', label: 'Notes / Questions to ask', type: 'text' }
+  ]},
+  id_proof: { label: 'ID Proof (Aadhaar / PAN etc.)', fields: [
+    { name: 'holder', label: 'Whose ID (Mother / Father / Child)', type: 'text' },
+    { name: 'proof_type', label: 'Document Type (Aadhaar / PAN / Passport etc.)', type: 'text' },
+    { name: 'document_number', label: 'Document Number', type: 'text' },
+    { name: 'issued_date', label: 'Issued Date', type: 'date' },
+    { name: 'expiry_date', label: 'Expiry Date (if any)', type: 'date' },
+    { name: 'issued_by', label: 'Issued By / Authority', type: 'text' },
+    { name: 'notes', label: 'Notes (address / linked mobile etc.)', type: 'text' }
   ]},
   hospital_bag: { label: 'Hospital Bag', fields: [] },
   todo_checklist: { label: 'To-Do / Shopping', fields: [] }
@@ -439,6 +449,7 @@ const TYPE_META = {
   milestone:      { icon: '🎉', title: 'Milestone' },
   birth_details:  { icon: '👶', title: 'Birth Details' },
   appointment:    { icon: '📅', title: 'Doctor Appointment' },
+  id_proof:       { icon: '🪪', title: 'ID Proof' },
   hospital_bag:   { icon: '🧳', title: 'Hospital Bag' },
   todo_checklist: { icon: '🛒', title: 'To-Do / Shopping' }
 };
@@ -571,6 +582,27 @@ function buildHumanSummary(r) {
       if (d.hospital) subParts.push(d.hospital);
       if (d.appointment_time) subParts.push(formatTime(d.appointment_time));
       return { summary: summaryLine, details: subParts.join(' · ') };
+    }
+    case 'id_proof': {
+      const holder = (d.holder || '').trim();
+      const docType = (d.proof_type || '').trim();
+      const num = (d.document_number || '').trim();
+
+      // Summary: "<Holder> · <Type> — <Number>"
+      const parts = [];
+      if (holder) parts.push(holder);
+      if (docType) parts.push(docType);
+      let head = parts.join(' · ');
+      if (num) head = head ? `${head} — ${num}` : num;
+      const summary = head || 'ID proof';
+
+      // Details: authority, issued/expiry dates, notes
+      const subParts = [];
+      if (d.issued_by) subParts.push(`Issued by ${d.issued_by}`);
+      if (d.issued_date) subParts.push(`Issued ${formatDate(d.issued_date)}`);
+      if (d.expiry_date) subParts.push(`Valid till ${formatDate(d.expiry_date)}`);
+      if (d.notes) subParts.push(String(d.notes));
+      return { summary, details: subParts.join(' · ') };
     }
     case 'hospital_bag':
     case 'todo_checklist': {
@@ -1119,13 +1151,13 @@ function buildChecklistCard(info) {
   return { label, value: `${packed} / ${total}`, sub: `${left} left${nextStr}` };
 }
 
-/* Activity strip — limited to 4, no scroll needed */
+/* Activity strip — limited to 4, no scroll */
 
 function buildActivityStrip(records) {
   const list = (records || [])
     .filter(r => r && r.type !== 'hospital_bag' && r.type !== 'todo_checklist' && r.created_at)
     .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
-    .slice(0, 4);   // ← cap at 4
+    .slice(0, 4);
 
   if (!list.length) return '';
 
@@ -1336,6 +1368,11 @@ function buildCarouselCaption(r) {
   if (!text) text = pick(data.name);
   if (!text && r.type === 'birth_details') text = pick(data.baby_name);
   if (!text && r.type === 'appointment') text = pick(data.purpose);
+  if (!text && r.type === 'id_proof') {
+    const holder = pick(data.holder);
+    const docType = pick(data.proof_type);
+    text = [holder, docType].filter(Boolean).join(' · ');
+  }
   if (!text) {
     const def = RECORD_TYPES[r.type];
     text = def ? def.label : (r.type || '');
