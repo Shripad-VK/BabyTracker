@@ -1,5 +1,5 @@
-// js/quick.js — v4 (adds gestational age e.g. 37w 4d to top countdown banner)
-console.log('[quick.js] v4 loaded — gestation age in countdown banner');
+// js/quick.js — v5 (postpartum quick actions: feeding, sleep timer, diaper)
+console.log('[quick.js] v5 loaded — postpartum quick actions');
 
 const quickState = {
   role: null,
@@ -7,6 +7,8 @@ const quickState = {
   currentMonth: '',
   lastContractionStartMs: null,
   timerIntervalId: null,
+  lastSleepStartMs: null,
+  sleepTimerIntervalId: null,
   onDataChanged: null,
   reminderInitialised: false
 };
@@ -55,7 +57,7 @@ function computeGestationalAge(daysUntilDue) {
 }
 
 /* ============================================================
-   1) Contraction Timer
+   1) Contraction Timer (pre-birth)
    ============================================================ */
 
 function initContractionTimer() {
@@ -102,10 +104,7 @@ function initContractionTimer() {
     const today = todayISO();
 
     const todayContractions = recs.filter(r => r.type === 'contraction' && r.date === today);
-    if (!todayContractions.length) {
-      statsEl.textContent = '';
-      return;
-    }
+    if (!todayContractions.length) { statsEl.textContent = ''; return; }
 
     const inLastHour = todayContractions.filter(r => {
       const st = r.data && r.data.start_time;
@@ -236,7 +235,7 @@ function initContractionTimer() {
 }
 
 /* ============================================================
-   2) Quick-add yesterday's kicks
+   2) Quick-add yesterday's kicks (pre-birth)
    ============================================================ */
 
 function initQuickAddKicks() {
@@ -341,8 +340,9 @@ function initReminderBanner(records) {
 
   const yesterday = yesterdayISO();
   const has = quickHasRecordOnDate(records || [], 'fetal_movement', yesterday);
+  const isPostpartum = typeof isBabyDelivered === 'function' ? isBabyDelivered(records) : false;
 
-  if (has) {
+  if (has || isPostpartum) {
     banner.style.display = 'none';
     banner.innerHTML = '';
     return;
@@ -408,10 +408,7 @@ function renderDeliveryCountdown(records, container) {
   if (old) old.remove();
 
   let info = null;
-  if (typeof computeBirthInfo === 'function') {
-    info = computeBirthInfo(records);
-  }
-
+  if (typeof computeBirthInfo === 'function') info = computeBirthInfo(records);
   if (!info || info.state === 'none') return;
 
   const banner = document.createElement('div');
@@ -434,10 +431,7 @@ function renderDeliveryCountdown(records, container) {
     if (d.weight_kg) subParts.push(`${d.weight_kg} kg`);
     if (d.height_cm) subParts.push(`${d.height_cm} cm`);
     if (d.blood_group) subParts.push(d.blood_group);
-
-    if (info.ageDays > 0) {
-      subParts.push(info.ageDays === 1 ? '1 day old' : `${info.ageDays} days old`);
-    }
+    if (info.ageDays > 0) subParts.push(info.ageDays === 1 ? '1 day old' : `${info.ageDays} days old`);
 
     banner.innerHTML = `
       <span class="db-icon">👶</span>
@@ -447,12 +441,7 @@ function renderDeliveryCountdown(records, container) {
       </div>
     `;
   } else {
-    const daysTxt = info.days === 0
-      ? 'Today!'
-      : info.days === 1
-        ? '1 day to go'
-        : `${info.days} days to go`;
-
+    const daysTxt = info.days === 0 ? 'Today!' : info.days === 1 ? '1 day to go' : `${info.days} days to go`;
     const gestation = computeGestationalAge(info.days);
     const headline = gestation ? `${daysTxt} · ${gestation}` : daysTxt;
 
@@ -534,6 +523,371 @@ function renderLatestScanCard(records) {
 }
 
 /* ============================================================
+   Postpartum Quick Actions
+   - Feeding quick-log
+   - Sleep timer
+   - Diaper quick-log
+   ============================================================ */
+
+function initPostpartumQuickActions() {
+  const container = document.getElementById('quickActions');
+  if (!container) return;
+
+  // Only show when baby is delivered
+  const delivered = typeof isBabyDelivered === 'function' && isBabyDelivered(quickState.allRecords);
+  const existingFeeding = document.getElementById('feedingQuickCard');
+  const existingSleep = document.getElementById('sleepTimerCard');
+  const existingDiaper = document.getElementById('diaperQuickCard');
+
+  if (!delivered) {
+    // Hide pre-birth cards? No, they're already hidden in renderQuickActions when postpartum.
+    // Remove postpartum cards if they exist and we're back to pre-birth.
+    if (existingFeeding) existingFeeding.remove();
+    if (existingSleep) existingSleep.remove();
+    if (existingDiaper) existingDiaper.remove();
+    return;
+  }
+
+  // Remove pre-birth cards if they exist
+  const preContraction = document.getElementById('contractionCard');
+  const preKicks = document.getElementById('quickKicksCard');
+  if (preContraction) preContraction.remove();
+  if (preKicks) preKicks.remove();
+
+  /* --- Feeding Quick-Log --- */
+  if (!existingFeeding) {
+    const card = document.createElement('div');
+    card.id = 'feedingQuickCard';
+    card.className = 'qa-card qa-feeding';
+    card.innerHTML = `
+      <div class="qa-head">
+        <div class="qa-title-row">
+          <span class="qa-icon">🍼</span>
+          <span class="qa-title">Feeding Quick-Log</span>
+        </div>
+        <span class="qa-status" id="fdStatus">Ready</span>
+      </div>
+      <div class="qa-body">
+        <div class="qa-btn-row">
+          <button type="button" class="qa-chip-btn" data-feed="breast" data-side="L">🍼 Left</button>
+          <button type="button" class="qa-chip-btn" data-feed="breast" data-side="R">🍼 Right</button>
+          <button type="button" class="qa-chip-btn" data-feed="breast" data-side="both">🍼 Both</button>
+          <button type="button" class="qa-chip-btn" data-feed="bottle">🍼 Bottle</button>
+        </div>
+        <div class="qk-row">
+          <label>Bottle ml (optional)
+            <input type="number" id="fdAmount" min="0" step="1" placeholder="e.g. 60">
+          </label>
+          <label>Duration min (optional)
+            <input type="number" id="fdDuration" min="0" step="1" placeholder="e.g. 15">
+          </label>
+        </div>
+        <div class="ct-meta" id="fdMeta"></div>
+      </div>
+    `;
+    container.appendChild(card);
+  }
+
+  // Wire feeding buttons (only once — check via flag)
+  const feedingCard = document.getElementById('feedingQuickCard');
+  if (feedingCard && feedingCard.dataset.bound !== '1') {
+    feedingCard.dataset.bound = '1';
+    feedingCard.querySelectorAll('.qa-chip-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const method = btn.dataset.feed; // 'breast' | 'bottle'
+        const side = btn.dataset.side || '';
+        const amount = feedingCard.querySelector('#fdAmount').value.trim();
+        const duration = feedingCard.querySelector('#fdDuration').value.trim();
+
+        const today = todayISO();
+        const recs = quickState.allRecords || [];
+        const now = new Date();
+        const record = {
+          id: generateId(),
+          date: today,
+          month: quickPostpartumMonth(recs),
+          type: 'feeding',
+          data: {
+            method,
+            ...(side ? { side } : {}),
+            ...(amount ? { amount_ml: amount } : {}),
+            ...(duration ? { duration_minutes: duration } : {})
+          },
+          note: '',
+          by: quickState.role || 'other',
+          created_at: now.toISOString()
+        };
+
+        const origText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Saving…';
+        try {
+          await quickAppendRecord(record);
+          feedingCard.querySelector('#fdAmount').value = '';
+          feedingCard.querySelector('#fdDuration').value = '';
+          feedingCard.querySelector('#fdStatus').textContent = 'Saved';
+          refreshFeedingMeta();
+        } catch (err) {
+          console.error(err);
+          alert('Feed save failed: ' + err.message);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      });
+    });
+  }
+
+  function refreshFeedingMeta() {
+    const card = document.getElementById('feedingQuickCard');
+    if (!card) return;
+    const metaEl = card.querySelector('#fdMeta');
+    const feeds = (quickState.allRecords || []).filter(r => r.type === 'feeding');
+    if (!feeds.length) {
+      metaEl.textContent = 'Tap a button to log a feed.';
+      return;
+    }
+    feeds.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+    const last = feeds[0];
+    const d = last.data || {};
+    const parts = [];
+    if (d.method) parts.push(d.method);
+    if (d.side) parts.push(d.side === 'both' ? 'both sides' : d.side === 'L' ? 'Left' : d.side === 'R' ? 'Right' : d.side);
+    if (d.amount_ml) parts.push(`${d.amount_ml} ml`);
+    if (d.duration_minutes) parts.push(`${d.duration_minutes} min`);
+    const ago = last.created_at ? formatRelativeAgo(last.created_at) : '';
+    metaEl.textContent = `Last feed: ${parts.join(' · ') || 'Feed'}${ago ? ' · ' + ago : ''}`;
+  }
+  refreshFeedingMeta();
+
+  /* --- Sleep Timer --- */
+  if (!existingSleep) {
+    const card = document.createElement('div');
+    card.id = 'sleepTimerCard';
+    card.className = 'qa-card qa-sleep';
+    card.innerHTML = `
+      <div class="qa-head">
+        <div class="qa-title-row">
+          <span class="qa-icon">😴</span>
+          <span class="qa-title">Sleep Timer</span>
+        </div>
+        <span class="qa-status" id="slStatus">Idle</span>
+      </div>
+      <div class="qa-body">
+        <div class="ct-timer" id="slTimer" aria-live="polite">00:00</div>
+        <div class="ct-meta" id="slMeta">Tap Start when baby falls asleep.</div>
+        <div class="ct-actions">
+          <button type="button" class="ct-btn ct-start" id="slStartBtn">▶ Start</button>
+          <button type="button" class="ct-btn ct-stop" id="slStopBtn" style="display:none;">■ Stop</button>
+        </div>
+        <div class="ct-stats" id="slStats"></div>
+      </div>
+    `;
+    container.appendChild(card);
+  }
+
+  const sleepCard = document.getElementById('sleepTimerCard');
+  const slStartBtn = sleepCard.querySelector('#slStartBtn');
+  const slStopBtn = sleepCard.querySelector('#slStopBtn');
+  const slTimer = sleepCard.querySelector('#slTimer');
+  const slMeta = sleepCard.querySelector('#slMeta');
+  const slStatus = sleepCard.querySelector('#slStatus');
+  const slStats = sleepCard.querySelector('#slStats');
+
+  function fmtSleepTimer(ms) {
+    const s = Math.floor(ms / 1000);
+    const hh = String(Math.floor(s / 3600)).padStart(2, '0');
+    const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function stopSleepLoop() {
+    if (quickState.sleepTimerIntervalId) {
+      clearInterval(quickState.sleepTimerIntervalId);
+      quickState.sleepTimerIntervalId = null;
+    }
+  }
+
+  function refreshSleepStats() {
+    const today = todayISO();
+    const sleeps = (quickState.allRecords || []).filter(r => r.type === 'sleep' && r.date === today);
+    let totalMin = 0;
+    sleeps.forEach(r => {
+      const m = parseInt(r.data && r.data.duration_minutes, 10);
+      if (!isNaN(m) && m > 0) totalMin += m;
+    });
+    if (!totalMin) { slStats.textContent = ''; return; }
+    const h = Math.floor(totalMin / 60);
+    const mm = totalMin % 60;
+    slStats.textContent = `Today total: ${h ? h + 'h ' : ''}${mm}m (${sleeps.length} sleep${sleeps.length === 1 ? '' : 's'})`;
+  }
+
+  slStartBtn.addEventListener('click', () => {
+    if (quickState.lastSleepStartMs) return;
+    quickState.lastSleepStartMs = Date.now();
+    slStartBtn.style.display = 'none';
+    slStopBtn.style.display = '';
+    slStatus.textContent = 'Sleeping';
+    slStatus.classList.add('running');
+
+    const startedAt = new Date();
+    slMeta.textContent = `Started at ${formatTime(`${String(startedAt.getHours()).padStart(2,'0')}:${String(startedAt.getMinutes()).padStart(2,'0')}`)}`;
+
+    slTimer.textContent = '00:00:00';
+    stopSleepLoop();
+    quickState.sleepTimerIntervalId = setInterval(() => {
+      if (!quickState.lastSleepStartMs) return;
+      slTimer.textContent = fmtSleepTimer(Date.now() - quickState.lastSleepStartMs);
+    }, 250);
+  });
+
+  slStopBtn.addEventListener('click', async () => {
+    if (!quickState.lastSleepStartMs) return;
+    const startMs = quickState.lastSleepStartMs;
+    const durMs = Date.now() - startMs;
+    const durMin = Math.max(1, Math.round(durMs / 60000));
+
+    stopSleepLoop();
+    quickState.lastSleepStartMs = null;
+
+    const startedAt = new Date(startMs);
+    const endedAt = new Date();
+    const startHHMM = `${String(startedAt.getHours()).padStart(2,'0')}:${String(startedAt.getMinutes()).padStart(2,'0')}`;
+    const endHHMM = `${String(endedAt.getHours()).padStart(2,'0')}:${String(endedAt.getMinutes()).padStart(2,'0')}`;
+
+    const today = todayISO();
+    const recs = quickState.allRecords || [];
+    const record = {
+      id: generateId(),
+      date: today,
+      month: quickPostpartumMonth(recs),
+      type: 'sleep',
+      data: {
+        start_time: startHHMM,
+        end_time: endHHMM,
+        duration_minutes: String(durMin)
+      },
+      note: '',
+      by: quickState.role || 'other',
+      created_at: new Date().toISOString()
+    };
+
+    try {
+      await quickAppendRecord(record);
+      slTimer.textContent = fmtSleepTimer(durMs);
+      slMeta.textContent = `Saved — slept ${durMin} min (${formatTime(startHHMM)} → ${formatTime(endHHMM)})`;
+      slStatus.textContent = 'Saved';
+      slStatus.classList.remove('running');
+      slStartBtn.style.display = '';
+      slStopBtn.style.display = 'none';
+      refreshSleepStats();
+    } catch (err) {
+      console.error('Sleep save failed:', err);
+      alert('Could not save sleep: ' + err.message);
+      slTimer.textContent = '00:00:00';
+      slMeta.textContent = 'Save failed — try again.';
+      slStatus.textContent = 'Idle';
+      slStatus.classList.remove('running');
+      slStartBtn.style.display = '';
+      slStopBtn.style.display = 'none';
+    }
+  });
+  refreshSleepStats();
+  quickState._refreshSleepStats = refreshSleepStats;
+
+  /* --- Diaper Quick-Log --- */
+  if (!existingDiaper) {
+    const card = document.createElement('div');
+    card.id = 'diaperQuickCard';
+    card.className = 'qa-card qa-diaper';
+    card.innerHTML = `
+      <div class="qa-head">
+        <div class="qa-title-row">
+          <span class="qa-icon">🧷</span>
+          <span class="qa-title">Diaper Quick-Log</span>
+        </div>
+        <span class="qa-status" id="dpStatus">Ready</span>
+      </div>
+      <div class="qa-body">
+        <div class="qa-btn-row">
+          <button type="button" class="qa-chip-btn" data-diaper="wet">💧 Wet</button>
+          <button type="button" class="qa-chip-btn" data-diaper="dirty">💩 Dirty</button>
+          <button type="button" class="qa-chip-btn" data-diaper="both">🔀 Mixed</button>
+        </div>
+        <div class="ct-meta" id="dpMeta"></div>
+      </div>
+    `;
+    container.appendChild(card);
+  }
+
+  const diaperCard = document.getElementById('diaperQuickCard');
+  if (diaperCard && diaperCard.dataset.bound !== '1') {
+    diaperCard.dataset.bound = '1';
+    diaperCard.querySelectorAll('.qa-chip-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const kind = btn.dataset.diaper;
+        const today = todayISO();
+        const recs = quickState.allRecords || [];
+        const record = {
+          id: generateId(),
+          date: today,
+          month: quickPostpartumMonth(recs),
+          type: 'diaper',
+          data: { kind },
+          note: '',
+          by: quickState.role || 'other',
+          created_at: new Date().toISOString()
+        };
+        const origText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Saving…';
+        try {
+          await quickAppendRecord(record);
+          diaperCard.querySelector('#dpStatus').textContent = 'Saved';
+          refreshDiaperMeta();
+        } catch (err) {
+          console.error(err);
+          alert('Diaper save failed: ' + err.message);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      });
+    });
+  }
+
+  function refreshDiaperMeta() {
+    const card = document.getElementById('diaperQuickCard');
+    if (!card) return;
+    const metaEl = card.querySelector('#dpMeta');
+    const diapers = (quickState.allRecords || []).filter(r => r.type === 'diaper');
+    if (!diapers.length) {
+      metaEl.textContent = 'Tap a button to log a diaper.';
+      return;
+    }
+    const today = todayISO();
+    const todayDiapers = diapers.filter(r => r.date === today);
+    diapers.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+    const last = diapers[0];
+    const kind = (last.data && last.data.kind) ? last.data.kind : 'diaper';
+    const ago = last.created_at ? formatRelativeAgo(last.created_at) : '';
+    metaEl.textContent = `Today: ${todayDiapers.length} diaper${todayDiapers.length === 1 ? '' : 's'} · Last: ${kind}${ago ? ' · ' + ago : ''}`;
+  }
+  refreshDiaperMeta();
+  quickState._refreshDiaperMeta = refreshDiaperMeta;
+
+  function quickPostpartumMonth(records) {
+    if (!records || !records.length) return 'postpartum_month_1';
+    const sorted = [...records].sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return (b.created_at || '').localeCompare(a.created_at || '');
+    });
+    return sorted[0].month || 'postpartum_month_1';
+  }
+}
+
+/* ============================================================
    Master refresh
    ============================================================ */
 
@@ -542,12 +896,34 @@ function renderQuickActions(records, container) {
   if (quickCard) quickCard.style.display = '';
 
   quickState.allRecords = records || [];
-  const contractionCard = document.getElementById('contractionCard');
-  if (contractionCard) contractionCard.style.display = '';
 
-  initQuickAddKicks();
-  if (quickState._refreshContractionStats) {
-    quickState._refreshContractionStats();
+  const delivered = typeof isBabyDelivered === 'function' && isBabyDelivered(quickState.allRecords);
+
+  if (delivered) {
+    // Postpartum: hide pre-birth cards
+    const preContraction = document.getElementById('contractionCard');
+    const preKicks = document.getElementById('quickKicksCard');
+    if (preContraction) preContraction.style.display = 'none';
+    if (preKicks) preKicks.style.display = 'none';
+  } else {
+    // Pre-birth: show pre-birth cards
+    const preContraction = document.getElementById('contractionCard');
+    if (preContraction) preContraction.style.display = '';
+    initQuickAddKicks();
+    if (quickState._refreshContractionStats) {
+      quickState._refreshContractionStats();
+    }
+  }
+
+  // Init postpartum actions (will no-op if not delivered)
+  initPostpartumQuickActions();
+
+  // Refresh meta lines after records change
+  if (delivered) {
+    const feedingCard = document.getElementById('feedingQuickCard');
+    if (feedingCard) {
+      // Trigger meta refresh via a small re-render — handled inside init
+    }
   }
 }
 

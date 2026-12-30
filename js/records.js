@@ -1,5 +1,5 @@
-// js/records.js — v21 (adds ID Proofs record type)
-console.log('[records.js] v21 loaded — ID Proofs record type');
+// js/records.js — v22 (Postpartum dashboard auto-switch + feeding/sleep/diaper stats)
+console.log('[records.js] v22 loaded — postpartum dashboard cards');
 
 const RECORD_TYPES = {
   fetal_movement: { label: 'Fetal Movement (Kick Count)', fields: [
@@ -29,7 +29,6 @@ const RECORD_TYPES = {
   ultrasound: { label: 'Ultrasound / Scan', fields: [] },
   bump_photo: { label: 'Bump Photo', fields: [] },
 
-  // Postpartum
   feeding: { label: 'Feeding', fields: [
     { name: 'method', label: 'Method (breast/bottle/solid)', type: 'text' },
     { name: 'amount_ml', label: 'Amount (ml)', type: 'number' },
@@ -587,16 +586,12 @@ function buildHumanSummary(r) {
       const holder = (d.holder || '').trim();
       const docType = (d.proof_type || '').trim();
       const num = (d.document_number || '').trim();
-
-      // Summary: "<Holder> · <Type> — <Number>"
       const parts = [];
       if (holder) parts.push(holder);
       if (docType) parts.push(docType);
       let head = parts.join(' · ');
       if (num) head = head ? `${head} — ${num}` : num;
       const summary = head || 'ID proof';
-
-      // Details: authority, issued/expiry dates, notes
       const subParts = [];
       if (d.issued_by) subParts.push(`Issued by ${d.issued_by}`);
       if (d.issued_date) subParts.push(`Issued ${formatDate(d.issued_date)}`);
@@ -1187,6 +1182,154 @@ function buildActivityStrip(records) {
   `;
 }
 
+/* ============================================================
+   Postpartum at-a-glance stats
+   ============================================================ */
+
+function recordTimeMs(r) {
+  if (!r) return null;
+  // Prefer created_at (accurate to the minute) then date + time fields
+  if (r.created_at) {
+    const d = new Date(r.created_at);
+    if (!isNaN(d.getTime())) return d.getTime();
+  }
+  return null;
+}
+
+function computePostpartumStats(records) {
+  const list = (records || []).filter(r => r && r.type !== 'hospital_bag' && r.type !== 'todo_checklist');
+  const delivered = isBabyDelivered(list);
+  const hasPostpartumMonth = list.some(r => r.month && r.month.startsWith('postpartum_month_'));
+  const isPostpartum = delivered || hasPostpartumMonth;
+
+  const today = todayISO();
+
+  const feeds = list.filter(r => r.type === 'feeding');
+  const sleeps = list.filter(r => r.type === 'sleep');
+  const diapers = list.filter(r => r.type === 'diaper');
+
+  const todayFeeds = feeds.filter(r => r.date === today);
+  const todaySleeps = sleeps.filter(r => r.date === today);
+  const todayDiapers = diapers.filter(r => r.date === today);
+
+  const lastFeed = feeds
+    .slice()
+    .sort((a, b) => (recordTimeMs(b) || 0) - (recordTimeMs(a) || 0))[0] || null;
+
+  const lastDiaper = diapers
+    .slice()
+    .sort((a, b) => (recordTimeMs(b) || 0) - (recordTimeMs(a) || 0))[0] || null;
+
+  let sleepTodayMinutes = 0;
+  todaySleeps.forEach(r => {
+    const m = parseInt(r.data && r.data.duration_minutes, 10);
+    if (!isNaN(m) && m > 0) sleepTodayMinutes += m;
+  });
+
+  return {
+    isPostpartum,
+    lastFeed,
+    feedsTodayCount: todayFeeds.length,
+    sleepTodayMinutes,
+    diapersTodayCount: todayDiapers.length,
+    lastDiaper
+  };
+}
+
+function buildPostpartumFeedCard(info) {
+  if (!info.lastFeed) {
+    return { label: 'Last Feed', value: '—', sub: 'No feed logged yet' };
+  }
+  const r = info.lastFeed;
+  const d = r.data || {};
+  const parts = [];
+  if (d.method) parts.push(String(d.method));
+  if (d.side) parts.push(d.side === 'both' ? 'both sides' : d.side === 'L' ? 'Left' : d.side === 'R' ? 'Right' : d.side);
+  if (d.amount_ml) parts.push(`${d.amount_ml} ml`);
+  if (d.duration_minutes) parts.push(formatDurationShort(d.duration_minutes));
+  const summary = parts.join(' · ') || 'Feeding';
+  const ago = recordTimeMs(r) ? formatRelativeAgo(new Date(recordTimeMs(r)).toISOString()) : '';
+  return { label: 'Last Feed', value: summary, sub: ago || formatDate(r.date) };
+}
+
+function buildPostpartumDiaperCard(info) {
+  if (!info.lastDiaper) {
+    return { label: 'Diapers Today', value: `${info.diapersTodayCount}`, sub: 'No diaper logged yet' };
+  }
+  const d = info.lastDiaper.data || {};
+  const kind = d.kind ? capitalize(String(d.kind)) : 'Diaper';
+  const ago = recordTimeMs(info.lastDiaper)
+    ? formatRelativeAgo(new Date(recordTimeMs(info.lastDiaper)).toISOString())
+    : '';
+  const subParts = [`Last: ${kind}`];
+  if (ago) subParts.push(ago);
+  return {
+    label: 'Diapers Today',
+    value: `${info.diapersTodayCount}`,
+    sub: subParts.join(' · ')
+  };
+}
+
+function buildPostpartumDashboardCards(s, container) {
+  const pp = s.postpartum;
+  const feedCard = buildPostpartumFeedCard(pp);
+  const diaperCard = buildPostpartumDiaperCard(pp);
+
+  const sleepVal = pp.sleepTodayMinutes ? formatDurationShort(pp.sleepTodayMinutes) : '—';
+  const sleepSub = pp.sleepTodayMinutes ? 'logged today' : 'no sleep logged';
+
+  const feedsVal = `${pp.feedsTodayCount}`;
+  const feedsSub = pp.feedsTodayCount ? 'feeds today' : 'no feeds yet today';
+
+  const apptCard = buildUpcomingAppointmentCard(s.upcomingAppointment);
+  const checklistCard = buildChecklistCard(s.checklist);
+  const pct = s.checklist && s.checklist.total
+    ? Math.round((s.checklist.packed / s.checklist.total) * 100)
+    : 0;
+  const mode = s.checklist ? s.checklist.mode : 'todo';
+
+  return `
+    <div class="dash-grid">
+      <div class="dash-stat">
+        <div class="dash-label">Current Stage</div>
+        <div class="dash-value dash-value-sm">${escapeHtml(s.currentMonthLabel)}</div>
+      </div>
+      <div class="dash-stat dash-stat-appt">
+        <div class="dash-label">${escapeHtml(apptCard.label)}</div>
+        <div class="dash-value dash-value-sm">${escapeHtml(apptCard.value)}</div>
+        <div class="dash-sub">${escapeHtml(apptCard.sub)}</div>
+      </div>
+      <div class="dash-stat">
+        <div class="dash-label">${escapeHtml(feedCard.label)}</div>
+        <div class="dash-value dash-value-sm">${escapeHtml(feedCard.value)}</div>
+        <div class="dash-sub">${escapeHtml(feedCard.sub)}</div>
+      </div>
+      <div class="dash-stat">
+        <div class="dash-label">Feeds Today</div>
+        <div class="dash-value">${escapeHtml(feedsVal)}</div>
+        <div class="dash-sub">${escapeHtml(feedsSub)}</div>
+      </div>
+      <div class="dash-stat">
+        <div class="dash-label">Sleep Today</div>
+        <div class="dash-value">${escapeHtml(sleepVal)}</div>
+        <div class="dash-sub">${escapeHtml(sleepSub)}</div>
+      </div>
+      <div class="dash-stat dash-stat-bag" data-open-bag="1" data-checklist-mode="${escapeHtml(mode)}" role="button" tabindex="0" aria-label="Open ${escapeHtml(checklistCard.label)} checklist">
+        <div class="dash-label">${escapeHtml(checklistCard.label)}</div>
+        <div class="dash-value dash-value-sm">${escapeHtml(checklistCard.value)}</div>
+        <div class="bag-mini-bar"><div class="bag-mini-fill" style="width:${pct}%"></div></div>
+        <div class="dash-sub">${escapeHtml(checklistCard.sub)}</div>
+      </div>
+    </div>
+    <div class="dash-breakdown">
+      <div class="dash-breakdown-title">Today at a glance</div>
+      <div class="dash-chips">
+        <span class="dash-chip">${escapeHtml(diaperCard.label)} <b>${escapeHtml(diaperCard.value)}</b> · ${escapeHtml(diaperCard.sub)}</span>
+      </div>
+    </div>
+  `;
+}
+
 /* Dashboard Computation */
 
 function computeDashboard(records) {
@@ -1202,7 +1345,8 @@ function computeDashboard(records) {
     typeCounts: {},
     birthInfo: computeBirthInfo(records),
     upcomingAppointment: computeUpcomingAppointment(records),
-    checklist: computeChecklist(records)
+    checklist: computeChecklist(records),
+    postpartum: computePostpartumStats(records)
   };
 
   const yesterday = yesterdayISO();
@@ -1267,7 +1411,18 @@ function monthLabel(monthKey) {
 
 function renderDashboard(records, container) {
   const s = computeDashboard(records);
+  const activityHtml = buildActivityStrip(records);
 
+  // Postpartum dashboard branch
+  if (s.postpartum && s.postpartum.isPostpartum) {
+    container.innerHTML = `
+      ${activityHtml}
+      ${buildPostpartumDashboardCards(s, container)}
+    `;
+    return;
+  }
+
+  // Pre-birth dashboard (existing)
   const weightVal = s.latestWeight ? `${escapeHtml(String(s.latestWeight.data.kg))} kg` : '—';
   const weightSub = s.latestWeight ? formatDate(s.latestWeight.date) : 'No records yet';
 
@@ -1291,8 +1446,6 @@ function renderDashboard(records, container) {
     ? Math.round((s.checklist.packed / s.checklist.total) * 100)
     : 0;
   const mode = s.checklist ? s.checklist.mode : 'hospital_bag';
-
-  const activityHtml = buildActivityStrip(records);
 
   container.innerHTML = `
     ${activityHtml}

@@ -2336,3 +2336,52 @@ body {
   .comments-form input { font-size: .9rem; }
   .comments-form button { padding: .65rem 1rem; }
 }
+
+/* ============================================================
+   Postpartum Quick Actions
+   ============================================================ */
+
+.qa-feeding { border-left: 4px solid #ec4899; }
+.qa-sleep   { border-left: 4px solid #6366f1; }
+.qa-diaper  { border-left: 4px solid #f59e0b; }
+
+.qa-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-bottom: .65rem;
+}
+
+.qa-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .55rem .95rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-family: inherit;
+  font-size: .88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform var(--dur) var(--ease),
+              border-color var(--dur) var(--ease),
+              background var(--dur) var(--ease),
+              color var(--dur) var(--ease),
+              box-shadow var(--dur) var(--ease);
+}
+.qa-chip-btn:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+.qa-chip-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+.qa-chip-btn:disabled {
+  opacity: .65;
+  cursor: progress;
+}

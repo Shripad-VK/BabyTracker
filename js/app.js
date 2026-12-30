@@ -1,4 +1,4 @@
-// js/app.js — v12 (permissions + author filter + comments + activity strip)
+// js/app.js — v13 (no behavioural changes; compat with quick.js v5 + records.js v22)
 (function() {
   const role = sessionStorage.getItem('role');
   if (!role) {
@@ -46,7 +46,6 @@
     carouselTypeFilter: document.getElementById('carouselTypeFilter'),
     dashboard: document.getElementById('dashboard'),
     carousel: document.getElementById('carousel'),
-
     editModal: document.getElementById('editModal'),
     editForm: document.getElementById('editForm'),
     editRecordId: document.getElementById('editRecordId'),
@@ -59,7 +58,6 @@
     editCancelBtn: document.getElementById('editCancelBtn'),
     editSaveBtn: document.getElementById('editSaveBtn'),
     editMsg: document.getElementById('editMsg'),
-
     exportModal: document.getElementById('exportModal'),
     exportCloseBtn: document.getElementById('exportCloseBtn'),
     exportCancelBtn: document.getElementById('exportCancelBtn'),
@@ -68,7 +66,6 @@
     exportIncludeLinks: document.getElementById('exportIncludeLinks'),
     exportPdfToo: document.getElementById('exportPdfToo'),
     exportMsg: document.getElementById('exportMsg'),
-
     bagModal: document.getElementById('bagModal'),
     bagModalTitle: document.getElementById('bagModalTitle'),
     bagCloseBtn: document.getElementById('bagCloseBtn'),
@@ -80,7 +77,6 @@
     bagAddForm: document.getElementById('bagAddForm'),
     bagAddInput: document.getElementById('bagAddInput'),
     bagMsg: document.getElementById('bagMsg'),
-
     commentsModal: document.getElementById('commentsModal'),
     commentsCloseBtn: document.getElementById('commentsCloseBtn'),
     commentsRecordSummary: document.getElementById('commentsRecordSummary'),
@@ -96,7 +92,6 @@
   buildMonthOptions(els.recMonth);
   buildTypeOptions(els.recType);
   buildDynamicFields(els.recType.value, els.dynamicFields);
-
   buildMonthOptions(els.editMonth);
   buildTypeOptions(els.editType);
 
@@ -120,19 +115,12 @@
   });
 
   els.refreshBtn.addEventListener('click', async () => {
-    if (!isAuthorized()) {
-      alert('Connect Google Drive first.');
-      return;
-    }
+    if (!isAuthorized()) { alert('Connect Google Drive first.'); return; }
     const orig = els.refreshBtn.textContent;
     els.refreshBtn.disabled = true;
     els.refreshBtn.textContent = '🔄 Loading…';
-    try {
-      await loadRecords();
-    } finally {
-      els.refreshBtn.disabled = false;
-      els.refreshBtn.textContent = orig;
-    }
+    try { await loadRecords(); }
+    finally { els.refreshBtn.disabled = false; els.refreshBtn.textContent = orig; }
   });
 
   function waitForGoogle(callback) {
@@ -150,15 +138,10 @@
   });
 
   els.authBtn.addEventListener('click', () => requestToken());
-
   els.exportBtn.addEventListener('click', () => {
     if (!allRecords.length) { alert('No records to export.'); return; }
     openExportModal();
   });
-
-  /* ============================================================
-     Image selection (device + camera)
-     ============================================================ */
 
   function setSelectedImage(file) {
     if (!file) { clearSelectedImage(); return; }
@@ -185,20 +168,16 @@
   }
 
   els.pickFromDeviceBtn.addEventListener('click', () => els.recImage.click());
-
   els.recImage.addEventListener('change', () => {
     if (els.recImage.files && els.recImage.files[0]) setSelectedImage(els.recImage.files[0]);
   });
-
   els.takePhotoBtn.addEventListener('click', async () => {
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) openCameraModal();
     else els.recImageCapture.click();
   });
-
   els.recImageCapture.addEventListener('change', () => {
     if (els.recImageCapture.files && els.recImageCapture.files[0]) setSelectedImage(els.recImageCapture.files[0]);
   });
-
   els.clearImageBtn.addEventListener('click', clearSelectedImage);
 
   async function openCameraModal() {
@@ -218,10 +197,7 @@
   }
 
   function closeCameraModal() {
-    if (cameraStream) {
-      cameraStream.getTracks().forEach(t => t.stop());
-      cameraStream = null;
-    }
+    if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
     els.cameraVideo.srcObject = null;
     els.cameraModal.style.display = 'none';
   }
@@ -250,20 +226,14 @@
     }, 'image/jpeg', 0.9);
   });
 
-  /* ============================================================
-     Filter controls
-     ============================================================ */
-
   els.recordsTypeFilter.addEventListener('change', () => {
     setRecordsFilter({ filterType: els.recordsTypeFilter.value });
     renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
   });
-
   els.recordsAuthorFilter.addEventListener('change', () => {
     setRecordsFilter({ authorFilter: els.recordsAuthorFilter.value });
     renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
   });
-
   els.recordsRangeFilter.addEventListener('change', () => {
     setRecordsFilter({ rangeFilter: els.recordsRangeFilter.value });
     renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
@@ -282,10 +252,6 @@
     renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
   });
 
-  /* ============================================================
-     Edit / Delete / Comments handlers
-     ============================================================ */
-
   function buildActionHandlers() {
     return {
       onEdit: (rec) => openEditModal(rec),
@@ -295,29 +261,22 @@
   }
 
   function openEditModal(rec) {
-    if (!canEditRecords(role)) {
-      alert('Only Mother or Father can edit records.');
-      return;
-    }
+    if (!canEditRecords(role)) { alert('Only Mother or Father can edit records.'); return; }
     els.editRecordId.value = rec.id;
     els.editDate.value = rec.date || todayISO();
     els.editMonth.value = rec.month || '';
-    if (!els.editMonth.value) {
-      els.editMonth.value = els.editMonth.options[0] ? els.editMonth.options[0].value : '';
-    }
+    if (!els.editMonth.value) els.editMonth.value = els.editMonth.options[0] ? els.editMonth.options[0].value : '';
     els.editType.value = rec.type || '';
     els.editNote.value = rec.note || '';
     els.editMsg.textContent = '';
     els.editMsg.classList.remove('error');
 
     buildDynamicFields(rec.type, els.editDynamicFields);
-
     els.editDynamicFields.querySelectorAll('input[data-field-name]').forEach(inp => {
       const key = inp.dataset.fieldName;
       const v = rec.data && rec.data[key] != null ? String(rec.data[key]) : '';
       inp.value = v;
     });
-
     els.editModal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
   }
@@ -340,14 +299,12 @@
     }
     const id = els.editRecordId.value;
     if (!id) return;
-
     els.editSaveBtn.disabled = true;
     els.editMsg.textContent = '';
     els.editMsg.classList.remove('error');
 
     try {
       const updatedData = collectDynamicFields(els.editDynamicFields);
-
       const existing = allRecords.find(r => r.id === id);
       if (existing && existing.data) {
         if (existing.data.image_file_id && updatedData.image_file_id === undefined) {
@@ -355,7 +312,6 @@
           updatedData.image_name = existing.data.image_name;
         }
       }
-
       const updatedRecord = {
         ...(existing || {}),
         id,
@@ -368,14 +324,12 @@
         by: (existing && existing.by) || role,
         created_at: (existing && existing.created_at) || new Date().toISOString()
       };
-
       const current = await readData();
       current.records = current.records || [];
       const idx = current.records.findIndex(r => r.id === id);
       if (idx === -1) throw new Error('Record not found in Drive — try Refresh first.');
       current.records[idx] = updatedRecord;
       await writeData(current);
-
       allRecords = current.records;
       refreshAllUi();
       closeEditModal();
@@ -389,30 +343,19 @@
   });
 
   async function handleDeleteRecord(rec) {
-    if (!canDeleteRecords(role)) {
-      alert('Only Mother or Father can delete records.');
-      return;
-    }
-    if (!isAuthorized()) {
-      alert('Connect Google Drive first.');
-      return;
-    }
+    if (!canDeleteRecords(role)) { alert('Only Mother or Father can delete records.'); return; }
+    if (!isAuthorized()) { alert('Connect Google Drive first.'); return; }
     const meta = humanTypeMeta(rec.type);
     const summary = buildHumanSummary(rec).summary || meta.title;
     const ok = confirm(`Delete this record?\n\n${meta.title} — ${formatDate(rec.date)}\n${summary}\n\nThis cannot be undone.`);
     if (!ok) return;
-
     try {
       const current = await readData();
       current.records = current.records || [];
       const before = current.records.length;
       current.records = current.records.filter(r => r.id !== rec.id);
-      if (current.records.length === before) {
-        alert('Record not found in Drive — try Refresh first.');
-        return;
-      }
+      if (current.records.length === before) { alert('Record not found in Drive — try Refresh first.'); return; }
       await writeData(current);
-
       allRecords = current.records;
       refreshAllUi();
     } catch (err) {
@@ -420,10 +363,6 @@
       alert('Delete failed: ' + err.message);
     }
   }
-
-  /* ============================================================
-     Comments modal
-     ============================================================ */
 
   let commentsRecordId = '';
 
@@ -448,7 +387,6 @@
         </div>
       </div>
     `;
-
     renderCommentsThread(rec);
     els.commentsModal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
@@ -467,27 +405,23 @@
       els.commentsThread.innerHTML = '<p class="muted">No comments yet. Be the first to add one.</p>';
       return;
     }
-
     els.commentsThread.innerHTML = '';
-    list
-      .slice()
-      .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''))
-      .forEach(c => {
-        const who = roleAvatar(c.by);
-        const div = document.createElement('div');
-        div.className = 'comment-item';
-        div.innerHTML = `
-          <div class="comment-avatar" style="background:${who.color}">${escapeHtml(who.short)}</div>
-          <div class="comment-body">
-            <div class="comment-meta">
-              <b>${escapeHtml(who.label)}</b>
-              <span>${escapeHtml(formatDateTime(c.created_at))}</span>
-            </div>
-            <div class="comment-text">${escapeHtml(c.text || '')}</div>
+    list.slice().sort((a, b) => (a.created_at || '').localeCompare(b.created_at || '')).forEach(c => {
+      const who = roleAvatar(c.by);
+      const div = document.createElement('div');
+      div.className = 'comment-item';
+      div.innerHTML = `
+        <div class="comment-avatar" style="background:${who.color}">${escapeHtml(who.short)}</div>
+        <div class="comment-body">
+          <div class="comment-meta">
+            <b>${escapeHtml(who.label)}</b>
+            <span>${escapeHtml(formatDateTime(c.created_at))}</span>
           </div>
-        `;
-        els.commentsThread.appendChild(div);
-      });
+          <div class="comment-text">${escapeHtml(c.text || '')}</div>
+        </div>
+      `;
+      els.commentsThread.appendChild(div);
+    });
   }
 
   els.commentsCloseBtn.addEventListener('click', closeCommentsModal);
@@ -502,7 +436,6 @@
       els.commentsMsg.classList.add('error');
       return;
     }
-
     els.commentsSubmitBtn.disabled = true;
     els.commentsMsg.textContent = '';
     els.commentsMsg.classList.remove('error');
@@ -512,7 +445,6 @@
       current.records = current.records || [];
       const idx = current.records.findIndex(r => r.id === commentsRecordId);
       if (idx === -1) throw new Error('Record not found — try Refresh.');
-
       const rec = current.records[idx];
       if (!Array.isArray(rec.comments)) rec.comments = [];
       rec.comments.push({
@@ -521,12 +453,10 @@
         text,
         created_at: new Date().toISOString()
       });
-
       await writeData(current);
       allRecords = current.records;
       els.commentsInput.value = '';
       els.commentsMsg.textContent = 'Comment added.';
-
       renderCommentsThread(rec);
       refreshAllUi();
     } catch (err) {
@@ -538,22 +468,16 @@
     }
   });
 
-  /* ============================================================
-     Export modal
-     ============================================================ */
-
   function openExportModal() {
     els.exportMsg.textContent = '';
     els.exportMsg.classList.remove('error');
     els.exportModal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
   }
-
   function closeExportModal() {
     els.exportModal.style.display = 'none';
     document.body.style.overflow = '';
   }
-
   els.exportCloseBtn.addEventListener('click', closeExportModal);
   els.exportCancelBtn.addEventListener('click', closeExportModal);
   els.exportModal.addEventListener('click', (e) => { if (e.target === els.exportModal) closeExportModal(); });
@@ -561,7 +485,6 @@
   els.exportGoBtn.addEventListener('click', () => {
     els.exportMsg.textContent = '';
     els.exportMsg.classList.remove('error');
-
     try {
       const scope = els.exportScope.value;
       const includeLinks = els.exportIncludeLinks.checked;
@@ -578,11 +501,8 @@
       } else {
         recordsToExport = allRecords;
       }
-
       exportToExcel(recordsToExport, { includeLinks });
-
       if (pdfToo) printPdfSummary(allRecords);
-
       closeExportModal();
     } catch (err) {
       console.error(err);
@@ -590,10 +510,6 @@
       els.exportMsg.classList.add('error');
     }
   });
-
-  /* ============================================================
-     Smart Checklist modal
-     ============================================================ */
 
   let bagModalItems = [];
   let bagModalRecordId = '';
@@ -615,7 +531,6 @@
         ? 'Add another item to buy / do…'
         : 'Add another item…';
     }
-
     els.bagMsg.textContent = '';
     els.bagMsg.classList.remove('error');
     renderBagModalItems();
@@ -639,7 +554,6 @@
       els.bagItemsList.innerHTML = '<p class="muted">No items yet — add one below.</p>';
       return;
     }
-
     els.bagItemsList.innerHTML = '';
     bagModalItems.forEach((item, idx) => {
       const row = document.createElement('label');
@@ -662,7 +576,6 @@
         }
       });
     });
-
     els.bagItemsList.querySelectorAll('.bag-item-del').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();
@@ -687,7 +600,6 @@
       current.records = current.records || [];
       const recordType = bagModalMode === 'todo' ? 'todo_checklist' : 'hospital_bag';
       const existingIdx = current.records.findIndex(r => r.type === recordType);
-
       const record = {
         id: bagModalRecordId || (existingIdx !== -1 ? current.records[existingIdx].id : generateId()),
         date: todayISO(),
@@ -698,7 +610,6 @@
         by: role,
         created_at: new Date().toISOString()
       };
-
       if (existingIdx !== -1) {
         record.id = current.records[existingIdx].id;
         record.created_at = current.records[existingIdx].created_at || record.created_at;
@@ -707,7 +618,6 @@
         current.records.push(record);
       }
       bagModalRecordId = record.id;
-
       await writeData(current);
       allRecords = current.records;
       refreshAllUi();
@@ -754,17 +664,9 @@
   els.bagDoneBtn.addEventListener('click', closeBagModal);
   els.bagModal.addEventListener('click', (e) => { if (e.target === els.bagModal) closeBagModal(); });
 
-  /* ============================================================
-     Dashboard click handlers (checklist card + activity strip)
-     ============================================================ */
-
   els.dashboard.addEventListener('click', (e) => {
     const bagCard = e.target.closest('[data-open-bag="1"]');
-    if (bagCard) {
-      openBagModal();
-      return;
-    }
-
+    if (bagCard) { openBagModal(); return; }
     const actChip = e.target.closest('[data-activity-record-id]');
     if (actChip) {
       const id = actChip.dataset.activityRecordId;
@@ -773,15 +675,12 @@
       if (actChip.dataset.activityHasImage === '1') {
         openRecordImageLightbox(id, null);
       } else {
-        // Try to scroll to the record card if it's on the current page
         const card = els.recordsList.querySelector(`.rec-row[data-record-id="${CSS.escape(id)}"]`);
         if (card) {
           card.scrollIntoView({ behavior: 'smooth', block: 'center' });
           card.classList.add('rec-highlight');
           setTimeout(() => card.classList.remove('rec-highlight'), 1400);
         } else {
-          // Not on current page — jump to page 1 with search set to the record type + date
-          const meta = humanTypeMeta(rec.type);
           setRecordsFilter({ search: formatDate(rec.date), page: 1 });
           els.recordsSearch.value = formatDate(rec.date);
           renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
@@ -793,37 +692,20 @@
   els.dashboard.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const bagCard = e.target.closest('[data-open-bag="1"]');
-    if (bagCard) {
-      e.preventDefault();
-      openBagModal();
-    }
+    if (bagCard) { e.preventDefault(); openBagModal(); }
   });
-
-  /* ============================================================
-     Refresh all UI
-     ============================================================ */
 
   function refreshAllUi() {
     renderDashboard(allRecords, els.dashboard);
-
     buildTypeFilterOptions(els.recordsTypeFilter, allRecords, false);
     buildAuthorFilterOptions(els.recordsAuthorFilter, allRecords);
     buildTypeFilterOptions(els.carouselTypeFilter, allRecords, true);
-
     renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
 
-    if (els.recordsTypeFilter.value !== recordsState.filterType) {
-      els.recordsTypeFilter.value = recordsState.filterType;
-    }
-    if (els.recordsAuthorFilter.value !== recordsState.authorFilter) {
-      els.recordsAuthorFilter.value = recordsState.authorFilter;
-    }
-    if (els.recordsRangeFilter.value !== recordsState.rangeFilter) {
-      els.recordsRangeFilter.value = recordsState.rangeFilter;
-    }
-    if (els.recordsSearch.value !== recordsState.search) {
-      els.recordsSearch.value = recordsState.search;
-    }
+    if (els.recordsTypeFilter.value !== recordsState.filterType) els.recordsTypeFilter.value = recordsState.filterType;
+    if (els.recordsAuthorFilter.value !== recordsState.authorFilter) els.recordsAuthorFilter.value = recordsState.authorFilter;
+    if (els.recordsRangeFilter.value !== recordsState.rangeFilter) els.recordsRangeFilter.value = recordsState.rangeFilter;
+    if (els.recordsSearch.value !== recordsState.search) els.recordsSearch.value = recordsState.search;
 
     renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
 
@@ -831,10 +713,6 @@
       window.quickFeatures.renderAllQuickFeatures(allRecords, els.dashboard);
     }
   }
-
-  /* ============================================================
-     Load records
-     ============================================================ */
 
   async function loadRecords() {
     try {
@@ -848,16 +726,9 @@
     }
   }
 
-  /* ============================================================
-     Save new record
-     ============================================================ */
-
   els.form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!isAuthorized()) {
-      alert('Connect Google Drive first.');
-      return;
-    }
+    if (!isAuthorized()) { alert('Connect Google Drive first.'); return; }
     els.saveBtn.disabled = true;
     els.formMsg.textContent = '';
     els.formMsg.classList.remove('error');
