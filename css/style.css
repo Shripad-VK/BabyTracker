@@ -2337,6 +2337,8 @@ body {
   .comments-form button { padding: .65rem 1rem; }
 }
 
+.edit-dialog { max-height: 92vh; overflow-y: auto; }
+
 /* ============================================================
    Postpartum Quick Actions
    ============================================================ */

@@ -1,4 +1,4 @@
-// js/app.js — v13 (no behavioural changes; compat with quick.js v5 + records.js v22)
+// js/app.js — v14 (image upload/capture in Edit Record modal)
 (function() {
   const role = sessionStorage.getItem('role');
   if (!role) {
@@ -8,6 +8,11 @@
 
   let allRecords = [];
   let selectedImageFile = null;
+  let editSelectedImageFile = null;
+  let editImageCleared = false;
+  let editExistingImageId = '';
+  let editExistingImageName = '';
+  let imageTarget = 'add'; // 'add' | 'edit'
   let cameraStream = null;
 
   const els = {
@@ -46,6 +51,7 @@
     carouselTypeFilter: document.getElementById('carouselTypeFilter'),
     dashboard: document.getElementById('dashboard'),
     carousel: document.getElementById('carousel'),
+
     editModal: document.getElementById('editModal'),
     editForm: document.getElementById('editForm'),
     editRecordId: document.getElementById('editRecordId'),
@@ -58,6 +64,16 @@
     editCancelBtn: document.getElementById('editCancelBtn'),
     editSaveBtn: document.getElementById('editSaveBtn'),
     editMsg: document.getElementById('editMsg'),
+    // NEW: Edit image controls
+    editImage: document.getElementById('editImage'),
+    editImageCapture: document.getElementById('editImageCapture'),
+    editPickFromDeviceBtn: document.getElementById('editPickFromDeviceBtn'),
+    editTakePhotoBtn: document.getElementById('editTakePhotoBtn'),
+    editImagePreviewWrap: document.getElementById('editImagePreviewWrap'),
+    editImagePreview: document.getElementById('editImagePreview'),
+    editImageName: document.getElementById('editImageName'),
+    editClearImageBtn: document.getElementById('editClearImageBtn'),
+
     exportModal: document.getElementById('exportModal'),
     exportCloseBtn: document.getElementById('exportCloseBtn'),
     exportCancelBtn: document.getElementById('exportCancelBtn'),
@@ -66,6 +82,7 @@
     exportIncludeLinks: document.getElementById('exportIncludeLinks'),
     exportPdfToo: document.getElementById('exportPdfToo'),
     exportMsg: document.getElementById('exportMsg'),
+
     bagModal: document.getElementById('bagModal'),
     bagModalTitle: document.getElementById('bagModalTitle'),
     bagCloseBtn: document.getElementById('bagCloseBtn'),
@@ -77,6 +94,7 @@
     bagAddForm: document.getElementById('bagAddForm'),
     bagAddInput: document.getElementById('bagAddInput'),
     bagMsg: document.getElementById('bagMsg'),
+
     commentsModal: document.getElementById('commentsModal'),
     commentsCloseBtn: document.getElementById('commentsCloseBtn'),
     commentsRecordSummary: document.getElementById('commentsRecordSummary'),
@@ -143,6 +161,10 @@
     openExportModal();
   });
 
+  /* ============================================================
+     Image selection — Add Record form
+     ============================================================ */
+
   function setSelectedImage(file) {
     if (!file) { clearSelectedImage(); return; }
     selectedImageFile = file;
@@ -167,18 +189,81 @@
     if (els.recImageCapture) els.recImageCapture.value = '';
   }
 
-  els.pickFromDeviceBtn.addEventListener('click', () => els.recImage.click());
+  els.pickFromDeviceBtn.addEventListener('click', () => {
+    imageTarget = 'add';
+    els.recImage.click();
+  });
+
   els.recImage.addEventListener('change', () => {
     if (els.recImage.files && els.recImage.files[0]) setSelectedImage(els.recImage.files[0]);
   });
+
   els.takePhotoBtn.addEventListener('click', async () => {
+    imageTarget = 'add';
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) openCameraModal();
     else els.recImageCapture.click();
   });
+
   els.recImageCapture.addEventListener('change', () => {
     if (els.recImageCapture.files && els.recImageCapture.files[0]) setSelectedImage(els.recImageCapture.files[0]);
   });
+
   els.clearImageBtn.addEventListener('click', clearSelectedImage);
+
+  /* ============================================================
+     Image selection — Edit Record form
+     ============================================================ */
+
+  function setEditImage(file) {
+    if (!file) { clearEditImage(); return; }
+    editSelectedImageFile = file;
+    editImageCleared = false;
+    const url = URL.createObjectURL(file);
+    if (els.editImagePreview.dataset.url) URL.revokeObjectURL(els.editImagePreview.dataset.url);
+    els.editImagePreview.src = url;
+    els.editImagePreview.dataset.url = url;
+    els.editImagePreviewWrap.style.display = '';
+    els.editImageName.textContent = file.name || 'camera-photo.jpg';
+  }
+
+  function clearEditImage() {
+    editSelectedImageFile = null;
+    editImageCleared = true;    // user explicitly removed the image
+    if (els.editImagePreview.dataset.url) {
+      URL.revokeObjectURL(els.editImagePreview.dataset.url);
+      delete els.editImagePreview.dataset.url;
+    }
+    els.editImagePreview.src = '';
+    els.editImagePreviewWrap.style.display = 'none';
+    els.editImageName.textContent = '';
+    els.editImage.value = '';
+    if (els.editImageCapture) els.editImageCapture.value = '';
+  }
+
+  els.editPickFromDeviceBtn.addEventListener('click', () => {
+    imageTarget = 'edit';
+    els.editImage.click();
+  });
+
+  els.editImage.addEventListener('change', () => {
+    if (els.editImage.files && els.editImage.files[0]) setEditImage(els.editImage.files[0]);
+  });
+
+  els.editTakePhotoBtn.addEventListener('click', async () => {
+    imageTarget = 'edit';
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) openCameraModal();
+    else els.editImageCapture.click();
+  });
+
+  els.editImageCapture.addEventListener('change', () => {
+    if (els.editImageCapture.files && els.editImageCapture.files[0]) setEditImage(els.editImageCapture.files[0]);
+  });
+
+  els.editClearImageBtn.addEventListener('click', clearEditImage);
+
+  /* ============================================================
+     Camera modal — routes capture to add or edit form
+     ============================================================ */
 
   async function openCameraModal() {
     els.cameraError.textContent = '';
@@ -221,19 +306,29 @@
       const ts = new Date();
       const name = `camera_${ts.getFullYear()}${pad2(ts.getMonth() + 1)}${pad2(ts.getDate())}_${pad2(ts.getHours())}${pad2(ts.getMinutes())}${pad2(ts.getSeconds())}.jpg`;
       const file = new File([blob], name, { type: 'image/jpeg' });
-      setSelectedImage(file);
+      if (imageTarget === 'edit') {
+        setEditImage(file);
+      } else {
+        setSelectedImage(file);
+      }
       closeCameraModal();
     }, 'image/jpeg', 0.9);
   });
+
+  /* ============================================================
+     Filters
+     ============================================================ */
 
   els.recordsTypeFilter.addEventListener('change', () => {
     setRecordsFilter({ filterType: els.recordsTypeFilter.value });
     renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
   });
+
   els.recordsAuthorFilter.addEventListener('change', () => {
     setRecordsFilter({ authorFilter: els.recordsAuthorFilter.value });
     renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
   });
+
   els.recordsRangeFilter.addEventListener('change', () => {
     setRecordsFilter({ rangeFilter: els.recordsRangeFilter.value });
     renderRecordsPaged(allRecords, els.recordsList, els.recordsPager, null, buildActionHandlers(), role);
@@ -252,6 +347,10 @@
     renderCarousel(allRecords, els.carousel, els.carouselTypeFilter.value);
   });
 
+  /* ============================================================
+     Edit / Delete / Comments
+     ============================================================ */
+
   function buildActionHandlers() {
     return {
       onEdit: (rec) => openEditModal(rec),
@@ -260,8 +359,9 @@
     };
   }
 
-  function openEditModal(rec) {
+  async function openEditModal(rec) {
     if (!canEditRecords(role)) { alert('Only Mother or Father can edit records.'); return; }
+
     els.editRecordId.value = rec.id;
     els.editDate.value = rec.date || todayISO();
     els.editMonth.value = rec.month || '';
@@ -277,6 +377,39 @@
       const v = rec.data && rec.data[key] != null ? String(rec.data[key]) : '';
       inp.value = v;
     });
+
+    // Reset edit-image state
+    editSelectedImageFile = null;
+    editImageCleared = false;
+    editExistingImageId = (rec.data && rec.data.image_file_id) ? rec.data.image_file_id : '';
+    editExistingImageName = (rec.data && rec.data.image_name) ? rec.data.image_name : '';
+    if (els.editImagePreview.dataset.url) {
+      URL.revokeObjectURL(els.editImagePreview.dataset.url);
+      delete els.editImagePreview.dataset.url;
+    }
+    els.editImagePreview.src = '';
+    els.editImage.value = '';
+    if (els.editImageCapture) els.editImageCapture.value = '';
+
+    if (editExistingImageId) {
+      // Show existing image — load cached blob URL if available, else fetch from Drive
+      els.editImagePreviewWrap.style.display = '';
+      els.editImageName.textContent = editExistingImageName || 'attached photo';
+      try {
+        if (typeof getRecordImageUrl === 'function') {
+          const url = await getRecordImageUrl(editExistingImageId);
+          els.editImagePreview.src = url;
+        }
+      } catch (err) {
+        console.warn('Could not load existing edit image preview:', err);
+        // Don't block modal — just show filename without preview
+        els.editImagePreviewWrap.style.display = 'none';
+      }
+    } else {
+      els.editImagePreviewWrap.style.display = 'none';
+      els.editImageName.textContent = '';
+    }
+
     els.editModal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
   }
@@ -284,6 +417,17 @@
   function closeEditModal() {
     els.editModal.style.display = 'none';
     document.body.style.overflow = '';
+    editSelectedImageFile = null;
+    editImageCleared = false;
+    editExistingImageId = '';
+    editExistingImageName = '';
+    if (els.editImagePreview.dataset.url) {
+      URL.revokeObjectURL(els.editImagePreview.dataset.url);
+      delete els.editImagePreview.dataset.url;
+    }
+    els.editImagePreview.src = '';
+    els.editImagePreviewWrap.style.display = 'none';
+    els.editImageName.textContent = '';
   }
 
   els.editCloseBtn.addEventListener('click', closeEditModal);
@@ -305,13 +449,31 @@
 
     try {
       const updatedData = collectDynamicFields(els.editDynamicFields);
+
+      // Image handling:
+      //  - if a new file was selected in edit → upload it
+      //  - else if user cleared → remove image fields
+      //  - else → keep existing (will be copied below from existing.data)
+      if (editSelectedImageFile) {
+        els.editMsg.textContent = 'Uploading image…';
+        const uploaded = await uploadImage(editSelectedImageFile);
+        updatedData.image_file_id = uploaded.id;
+        updatedData.image_name = editSelectedImageFile.name;
+      } else if (editImageCleared) {
+        delete updatedData.image_file_id;
+        delete updatedData.image_name;
+      }
+
       const existing = allRecords.find(r => r.id === id);
       if (existing && existing.data) {
-        if (existing.data.image_file_id && updatedData.image_file_id === undefined) {
+        // Preserve image if user didn't change/clear it
+        if (!editSelectedImageFile && !editImageCleared &&
+            existing.data.image_file_id && updatedData.image_file_id === undefined) {
           updatedData.image_file_id = existing.data.image_file_id;
           updatedData.image_name = existing.data.image_name;
         }
       }
+
       const updatedRecord = {
         ...(existing || {}),
         id,
@@ -324,12 +486,14 @@
         by: (existing && existing.by) || role,
         created_at: (existing && existing.created_at) || new Date().toISOString()
       };
+
       const current = await readData();
       current.records = current.records || [];
       const idx = current.records.findIndex(r => r.id === id);
       if (idx === -1) throw new Error('Record not found in Drive — try Refresh first.');
       current.records[idx] = updatedRecord;
       await writeData(current);
+
       allRecords = current.records;
       refreshAllUi();
       closeEditModal();
@@ -349,6 +513,7 @@
     const summary = buildHumanSummary(rec).summary || meta.title;
     const ok = confirm(`Delete this record?\n\n${meta.title} — ${formatDate(rec.date)}\n${summary}\n\nThis cannot be undone.`);
     if (!ok) return;
+
     try {
       const current = await readData();
       current.records = current.records || [];
@@ -468,6 +633,10 @@
     }
   });
 
+  /* ============================================================
+     Export modal
+     ============================================================ */
+
   function openExportModal() {
     els.exportMsg.textContent = '';
     els.exportMsg.classList.remove('error');
@@ -510,6 +679,10 @@
       els.exportMsg.classList.add('error');
     }
   });
+
+  /* ============================================================
+     Smart Checklist modal
+     ============================================================ */
 
   let bagModalItems = [];
   let bagModalRecordId = '';
@@ -664,9 +837,14 @@
   els.bagDoneBtn.addEventListener('click', closeBagModal);
   els.bagModal.addEventListener('click', (e) => { if (e.target === els.bagModal) closeBagModal(); });
 
+  /* ============================================================
+     Dashboard click handlers
+     ============================================================ */
+
   els.dashboard.addEventListener('click', (e) => {
     const bagCard = e.target.closest('[data-open-bag="1"]');
     if (bagCard) { openBagModal(); return; }
+
     const actChip = e.target.closest('[data-activity-record-id]');
     if (actChip) {
       const id = actChip.dataset.activityRecordId;
@@ -695,6 +873,10 @@
     if (bagCard) { e.preventDefault(); openBagModal(); }
   });
 
+  /* ============================================================
+     Refresh all UI
+     ============================================================ */
+
   function refreshAllUi() {
     renderDashboard(allRecords, els.dashboard);
     buildTypeFilterOptions(els.recordsTypeFilter, allRecords, false);
@@ -714,6 +896,10 @@
     }
   }
 
+  /* ============================================================
+     Load records
+     ============================================================ */
+
   async function loadRecords() {
     try {
       const data = await readData();
@@ -725,6 +911,10 @@
       els.recordsPager.innerHTML = '';
     }
   }
+
+  /* ============================================================
+     Save new record
+     ============================================================ */
 
   els.form.addEventListener('submit', async (e) => {
     e.preventDefault();
